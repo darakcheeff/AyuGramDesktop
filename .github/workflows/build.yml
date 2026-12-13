@@ -463,6 +463,11 @@ jobs:
               libxcomposite-dev libxv-dev libgles-dev libgl-dev libegl-dev \
               libprotobuf-dev protobuf-compiler libwebp-dev liblcms2-dev libexif-dev)
 
+          mkdir -p /usr/share/gir-1.0
+          for gir in /usr/lib/*/gir-1.0/*.gir; do
+            [ -f "$gir" ] && ln -sf "$gir" /usr/share/gir-1.0/
+          done
+
           if [ ! -f "$DEPS/lib/pkgconfig/rnnoise.pc" ] && [ ! -f "$DEPS/lib/x86_64-linux-gnu/pkgconfig/rnnoise.pc" ]; then
             echo "=== Building rnnoise v0.2 ==="
             cd /tmp/deps-build
