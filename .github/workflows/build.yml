@@ -131,7 +131,7 @@ jobs:
 
       - name: Build AyuGram Binary
         run: |
-          mkdir -p .ccache out
+          mkdir -p .ccache .deps-standalone out
           docker run --rm \
             -u $(id -u) \
             -v "$GITHUB_WORKSPACE:/usr/src/tdesktop" \
@@ -147,15 +147,41 @@ jobs:
             -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime,file_macro,line_macro,modules,locale \
             -e CCACHE_COMPILERCHECK=none \
             ghcr.io/telegramdesktop/tdesktop/centos_env:latest \
-            /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
-            -DDESKTOP_APP_DISABLE_QT_PLUGINS=ON \
-            -DTDESKTOP_API_ID=2040 \
-            -DTDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627 \
-            -DTDESKTOP_DISABLE_AUTOUPDATE=ON \
-            -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+            bash -euxo pipefail -c '
+              DEPS="/usr/src/tdesktop/.deps-standalone"
+              if [ ! -d "$DEPS/lib/cmake/ada" ] && [ ! -d "$DEPS/lib64/cmake/ada" ]; then
+                echo "=== Building ada v3.2.4 for standalone ==="
+                rm -rf /tmp/ada-build
+                git clone -b v3.2.4 --depth=1 https://github.com/ada-url/ada.git /tmp/ada-build
+                cmake -S /tmp/ada-build -B /tmp/ada-build/build -GNinja \
+                  -DCMAKE_BUILD_TYPE=Release \
+                  -DCMAKE_INSTALL_PREFIX="$DEPS" \
+                  -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+                  -DADA_TESTING=OFF \
+                  -DADA_TOOLS=OFF \
+                  -DADA_INCLUDE_URL_PATTERN=OFF
+                cmake --build /tmp/ada-build/build -j$(nproc)
+                cmake --install /tmp/ada-build/build
+                rm -rf /tmp/ada-build
+              fi
+              CURRENT_QT=$(ls -1 /usr/local/include/QtCore 2>/dev/null | grep -E "^6\.[0-9]+\.[0-9]+$" | head -n1 || true)
+              if [ -n "$CURRENT_QT" ] && [ -f /usr/src/tdesktop/out/CMakeCache.txt ]; then
+                if ! grep -q "QtCore/${CURRENT_QT}" /usr/src/tdesktop/out/CMakeCache.txt; then
+                  echo "Qt version changed to ${CURRENT_QT}; clearing stale out/ (keeping .ccache)..."
+                  rm -rf /usr/src/tdesktop/out/*
+                fi
+              fi
+              exec /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
+                -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+                -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+                -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+                -DCMAKE_PREFIX_PATH=/usr/src/tdesktop/.deps-standalone \
+                -DDESKTOP_APP_DISABLE_QT_PLUGINS=ON \
+                -DTDESKTOP_API_ID=2040 \
+                -DTDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627 \
+                -DTDESKTOP_DISABLE_AUTOUPDATE=ON \
+                -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+            '
 
       - name: Strip & Package Binary
         run: |
@@ -180,6 +206,7 @@ jobs:
           command -v zstd >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y zstd)
           PATHS_TO_SAVE=""
           [ -d ".ccache" ] && PATHS_TO_SAVE="$PATHS_TO_SAVE .ccache"
+          [ -d ".deps-standalone" ] && PATHS_TO_SAVE="$PATHS_TO_SAVE .deps-standalone"
           [ -d "out" ] && PATHS_TO_SAVE="$PATHS_TO_SAVE out"
           if [ -z "$PATHS_TO_SAVE" ]; then
             echo "Nothing to save."
@@ -349,7 +376,7 @@ jobs:
               apt-get update
               apt-get install -y --no-install-recommends \
                 build-essential cmake ninja-build ccache pkg-config python3 git \
-                dpkg-dev fakeroot autoconf automake libtool curl ca-certificates \
+                dpkg-dev fakeroot autoconf automake libtool curl wget ca-certificates \
                 gperf yasm nasm file \
                 qt6-base-dev qt6-base-private-dev qt6-svg-dev \
                 qt6-declarative-dev qt6-declarative-private-dev \
@@ -367,7 +394,7 @@ jobs:
                 libprotobuf-dev protobuf-compiler libabsl-dev libwebp-dev liblcms2-dev libexif-dev \
                 || (apt-get install -y --no-install-recommends software-properties-common && add-apt-repository -y universe && apt-get update && apt-get install -y --no-install-recommends \
                   build-essential cmake ninja-build ccache pkg-config python3 git \
-                  dpkg-dev fakeroot autoconf automake libtool curl ca-certificates \
+                  dpkg-dev fakeroot autoconf automake libtool curl wget ca-certificates \
                   gperf yasm nasm file \
                   qt6-base-dev qt6-base-private-dev qt6-svg-dev \
                   qt6-declarative-dev qt6-declarative-private-dev \
@@ -386,6 +413,7 @@ jobs:
 
               DEPS="/usr/src/tdesktop/.deps-${DISTRO}"
               mkdir -p "$DEPS" /tmp/deps-build
+              trap "chown -R \"${HOST_UID}:${HOST_GID}\" \"$DEPS\" \"/usr/src/tdesktop/.ccache-${DISTRO}\" \"/usr/src/tdesktop/out-${DISTRO}\" 2>/dev/null || true" EXIT
 
               if [ ! -f "$DEPS/lib/pkgconfig/rnnoise.pc" ] && [ ! -f "$DEPS/lib/x86_64-linux-gnu/pkgconfig/rnnoise.pc" ]; then
                 echo "=== Building rnnoise v0.2 ==="
@@ -468,32 +496,32 @@ jobs:
               ldd /tmp/pkg/usr/bin/AyuGram | grep -E "libavcodec|libavformat|libssl|libQt6Core|libbrotli" || true
 
               mkdir -p /tmp/shlib_work/debian
-              cat << EOF > /tmp/shlib_work/debian/control
-              Source: ayugram-desktop
-              Section: net
-              Priority: optional
-              Maintainer: darakcheeff <darakcheeff@users.noreply.github.com>
-
-              Package: ayugram-desktop
-              Architecture: amd64
-              EOF
+              printf '%s\n' \
+                'Source: ayugram-desktop' \
+                'Section: net' \
+                'Priority: optional' \
+                'Maintainer: darakcheeff <darakcheeff@users.noreply.github.com>' \
+                '' \
+                'Package: ayugram-desktop' \
+                'Architecture: amd64' \
+                > /tmp/shlib_work/debian/control
               cd /tmp/shlib_work
               SHLIBS=$(dpkg-shlibdeps -O /tmp/pkg/usr/bin/AyuGram | sed "s/^shlibs:Depends=//")
 
               mkdir -p /tmp/pkg/DEBIAN
-              cat << EOF > /tmp/pkg/DEBIAN/control
-              Package: ayugram-desktop
-              Version: ${DEB_VERSION}
-              Architecture: amd64
-              Section: net
-              Priority: optional
-              Maintainer: darakcheeff <darakcheeff@users.noreply.github.com>
-              Depends: ${SHLIBS}
-              Recommends: qt6-qpa-plugins, qt6-image-formats-plugins, qt6-wayland
-              Description: Custom AyuGram Desktop (${DISTRO})
-               Custom AyuGram Desktop build linked dynamically against system libraries
-               (FFmpeg, Qt6, OpenSSL, Brotli) with security patches.
-              EOF
+              printf '%s\n' \
+                'Package: ayugram-desktop' \
+                "Version: ${DEB_VERSION}" \
+                'Architecture: amd64' \
+                'Section: net' \
+                'Priority: optional' \
+                'Maintainer: darakcheeff <darakcheeff@users.noreply.github.com>' \
+                "Depends: ${SHLIBS}" \
+                'Recommends: qt6-qpa-plugins, qt6-image-formats-plugins, qt6-wayland' \
+                "Description: Custom AyuGram Desktop (${DISTRO})" \
+                ' Custom AyuGram Desktop build linked dynamically against system libraries' \
+                ' (FFmpeg, Qt6, OpenSSL, Brotli) with security patches.' \
+                > /tmp/pkg/DEBIAN/control
 
               DEB_OUT="/usr/src/tdesktop/ayugram-desktop_${FULL_VERSION}_${DISTRO}_amd64.deb"
               dpkg-deb --build --root-owner-group /tmp/pkg "$DEB_OUT"
