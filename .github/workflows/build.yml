@@ -432,7 +432,7 @@ jobs:
             gperf yasm nasm file gobject-introspection meson \
             qt6-base-dev qt6-base-private-dev qt6-svg-dev \
             qt6-declarative-dev qt6-declarative-private-dev \
-            qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools \
+            qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools qt6-shadertools-dev \
             libavcodec-dev libavformat-dev libavfilter-dev libavutil-dev libswresample-dev libswscale-dev \
             libssl-dev libbrotli-dev zlib1g-dev liblzma-dev libminizip-dev libbz2-dev \
             libopenal-dev libopus-dev libvpx-dev libdav1d-dev libopenh264-dev \
@@ -450,7 +450,7 @@ jobs:
               gperf yasm nasm file gobject-introspection meson \
               qt6-base-dev qt6-base-private-dev qt6-svg-dev \
               qt6-declarative-dev qt6-declarative-private-dev \
-              qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools \
+              qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools qt6-shadertools-dev \
               libavcodec-dev libavformat-dev libavfilter-dev libavutil-dev libswresample-dev libswscale-dev \
               libssl-dev libbrotli-dev zlib1g-dev liblzma-dev libminizip-dev libbz2-dev \
               libopenal-dev libopus-dev libvpx-dev libdav1d-dev libopenh264-dev \
