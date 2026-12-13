@@ -132,12 +132,13 @@ jobs:
       - name: Build AyuGram Binary
         run: |
           mkdir -p .ccache .deps-standalone out
-          docker run --rm \
-            -u $(id -u) \
+          docker run --rm -i \
             -v "$GITHUB_WORKSPACE:/usr/src/tdesktop" \
             -e HOME=/usr/src/tdesktop \
             -e CC=gcc \
             -e CXX=g++ \
+            -e HOST_UID="$(id -u)" \
+            -e HOST_GID="$(id -g)" \
             -e CCACHE_DIR=/usr/src/tdesktop/.ccache \
             -e CCACHE_BASEDIR=/usr/src/tdesktop \
             -e CCACHE_NOHASHDIR=1 \
@@ -147,41 +148,76 @@ jobs:
             -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime,file_macro,line_macro,modules,locale \
             -e CCACHE_COMPILERCHECK=none \
             ghcr.io/telegramdesktop/tdesktop/centos_env:latest \
-            bash -euxo pipefail -c '
-              DEPS="/usr/src/tdesktop/.deps-standalone"
-              if [ ! -d "$DEPS/lib/cmake/ada" ] && [ ! -d "$DEPS/lib64/cmake/ada" ]; then
-                echo "=== Building ada v3.2.4 for standalone ==="
-                rm -rf /tmp/ada-build
-                git clone -b v3.2.4 --depth=1 https://github.com/ada-url/ada.git /tmp/ada-build
-                cmake -S /tmp/ada-build -B /tmp/ada-build/build -GNinja \
-                  -DCMAKE_BUILD_TYPE=Release \
-                  -DCMAKE_INSTALL_PREFIX="$DEPS" \
-                  -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-                  -DADA_TESTING=OFF \
-                  -DADA_TOOLS=OFF \
-                  -DADA_INCLUDE_URL_PATTERN=OFF
-                cmake --build /tmp/ada-build/build -j$(nproc)
-                cmake --install /tmp/ada-build/build
-                rm -rf /tmp/ada-build
-              fi
-              CURRENT_QT=$(ls -1 /usr/local/include/QtCore 2>/dev/null | grep -E "^6\.[0-9]+\.[0-9]+$" | head -n1 || true)
-              if [ -n "$CURRENT_QT" ] && [ -f /usr/src/tdesktop/out/CMakeCache.txt ]; then
-                if ! grep -q "QtCore/${CURRENT_QT}" /usr/src/tdesktop/out/CMakeCache.txt; then
-                  echo "Qt version changed to ${CURRENT_QT}; clearing stale out/ (keeping .ccache)..."
-                  rm -rf /usr/src/tdesktop/out/*
-                fi
-              fi
-              exec /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
-                -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-                -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-                -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
-                -DCMAKE_PREFIX_PATH=/usr/src/tdesktop/.deps-standalone \
-                -DDESKTOP_APP_DISABLE_QT_PLUGINS=ON \
-                -DTDESKTOP_API_ID=2040 \
-                -DTDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627 \
-                -DTDESKTOP_DISABLE_AUTOUPDATE=ON \
-                -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON
-            '
+            bash -euxo pipefail -s << 'STANDALONE_EOF'
+          DEPS="/usr/src/tdesktop/.deps-standalone"
+          mkdir -p "$DEPS"
+          trap 'chown -R "${HOST_UID}:${HOST_GID}" /usr/src/tdesktop/.ccache /usr/src/tdesktop/.deps-standalone /usr/src/tdesktop/out 2>/dev/null || true' EXIT
+
+          if [ ! -d "$DEPS/lib/cmake/ada" ] && [ ! -d "$DEPS/lib64/cmake/ada" ]; then
+            echo "=== Building ada v3.2.4 for standalone ==="
+            rm -rf /tmp/ada-build
+            git clone -b v3.2.4 --depth=1 https://github.com/ada-url/ada.git /tmp/ada-build
+            cmake -S /tmp/ada-build -B /tmp/ada-build/build -GNinja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX="$DEPS" \
+              -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+              -DADA_TESTING=OFF \
+              -DADA_TOOLS=OFF \
+              -DADA_INCLUDE_URL_PATTERN=OFF
+            cmake --build /tmp/ada-build/build -j$(nproc)
+            cmake --install /tmp/ada-build/build
+            rm -rf /tmp/ada-build
+          fi
+
+          if [ ! -d "$DEPS/lib/cmake/tg_owt" ] && [ ! -d "$DEPS/lib64/cmake/tg_owt" ]; then
+            echo "=== Building pinned tg_owt (5c5c7125) for standalone ==="
+            rm -rf /tmp/tg_owt-build
+            mkdir -p /tmp/tg_owt-build
+            cd /tmp/tg_owt-build
+            git init
+            git remote add origin https://github.com/desktop-app/tg_owt.git
+            git fetch --depth=1 origin 5c5c71258777d0196dbb3a09cc37d2f56ead28ab
+            git reset --hard FETCH_HEAD
+            git submodule update --init --recursive --depth=1
+            cmake -B build -GNinja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX="$DEPS" \
+              -DTG_OWT_DLOPEN_PIPEWIRE=ON
+            cmake --build build -j$(nproc)
+            cmake --install build
+            cd /usr/src/tdesktop
+            rm -rf /tmp/tg_owt-build
+          fi
+
+          echo "=== Overlaying pinned ada + tg_owt into ephemeral /usr/local ==="
+          rm -rf /usr/local/include/tg_owt \
+                 /usr/local/lib/cmake/tg_owt \
+                 /usr/local/lib64/cmake/tg_owt \
+                 /usr/local/lib/libtg_owt.a \
+                 /usr/local/lib64/libtg_owt.a
+          cp -a "$DEPS/." /usr/local/
+
+          CURRENT_QT=$(ls -1 /usr/local/include/QtCore 2>/dev/null | grep -E "^6\.[0-9]+\.[0-9]+$" | head -n1 || true)
+          if [ -n "$CURRENT_QT" ] && [ -f /usr/src/tdesktop/out/CMakeCache.txt ]; then
+            if ! grep -q "QtCore/${CURRENT_QT}" /usr/src/tdesktop/out/CMakeCache.txt; then
+              echo "Qt version changed to ${CURRENT_QT}; clearing stale out/ (keeping .ccache)..."
+              rm -rf /usr/src/tdesktop/out/*
+            fi
+          fi
+          rm -rf /usr/src/tdesktop/out/Telegram/ThirdParty/tgcalls /usr/src/tdesktop/out/CMakeCache.txt
+
+          cd /usr/src/tdesktop
+          /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+            -DCMAKE_PREFIX_PATH=/usr/src/tdesktop/.deps-standalone \
+            -DDESKTOP_APP_DISABLE_QT_PLUGINS=ON \
+            -DTDESKTOP_API_ID=2040 \
+            -DTDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627 \
+            -DTDESKTOP_DISABLE_AUTOUPDATE=ON \
+            -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+          STANDALONE_EOF
 
       - name: Strip & Package Binary
         run: |
@@ -356,7 +392,7 @@ jobs:
             DEB_VERSION="${VERSION}"
             FULL_VERSION="${VERSION}"
           fi
-          docker run --rm \
+          docker run --rm -i \
             -v "$GITHUB_WORKSPACE:/usr/src/tdesktop" \
             -e DEBIAN_FRONTEND=noninteractive \
             -e DISTRO="${{ matrix.distro }}" \
@@ -372,163 +408,163 @@ jobs:
             -e CCACHE_COMPILERCHECK=none \
             -e HOST_UID="$(id -u)" \
             -e HOST_GID="$(id -g)" \
-            ${{ matrix.image }} bash -euxo pipefail -c '
-              apt-get update
-              apt-get install -y --no-install-recommends \
-                build-essential cmake ninja-build ccache pkg-config python3 git \
-                dpkg-dev fakeroot autoconf automake libtool curl wget ca-certificates \
-                gperf yasm nasm file \
-                qt6-base-dev qt6-base-private-dev qt6-svg-dev \
-                qt6-declarative-dev qt6-declarative-private-dev \
-                qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools \
-                libavcodec-dev libavformat-dev libavfilter-dev libswresample-dev libswscale-dev \
-                libssl-dev libbrotli-dev zlib1g-dev liblzma-dev libminizip-dev libbz2-dev \
-                libopenal-dev libopus-dev libvpx-dev libdav1d-dev libopenh264-dev \
-                libpipewire-0.3-dev libdrm-dev libva-dev libvdpau-dev \
-                libglibmm-2.68-dev libkf6coreaddons-dev libjpeg-dev libboost-regex-dev \
-                libxxhash-dev liblz4-dev libhunspell-dev libgtk-3-dev libicu-dev \
-                libxcb1-dev libxcb-keysyms1-dev libxcb-record0-dev libxcb-screensaver0-dev \
-                libxcb-icccm4-dev libxcb-image0-dev libxcb-cursor-dev libxcb-util-dev libxcb-ewmh-dev \
-                libxkbcommon-dev libxtst-dev libxrandr-dev libxrender-dev libxdamage-dev \
-                libxcomposite-dev libxv-dev libgles-dev libgl-dev libegl-dev \
-                libprotobuf-dev protobuf-compiler libabsl-dev libwebp-dev liblcms2-dev libexif-dev \
-                || (apt-get install -y --no-install-recommends software-properties-common && add-apt-repository -y universe && apt-get update && apt-get install -y --no-install-recommends \
-                  build-essential cmake ninja-build ccache pkg-config python3 git \
-                  dpkg-dev fakeroot autoconf automake libtool curl wget ca-certificates \
-                  gperf yasm nasm file \
-                  qt6-base-dev qt6-base-private-dev qt6-svg-dev \
-                  qt6-declarative-dev qt6-declarative-private-dev \
-                  qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools \
-                  libavcodec-dev libavformat-dev libavfilter-dev libswresample-dev libswscale-dev \
-                  libssl-dev libbrotli-dev zlib1g-dev liblzma-dev libminizip-dev libbz2-dev \
-                  libopenal-dev libopus-dev libvpx-dev libdav1d-dev libopenh264-dev \
-                  libpipewire-0.3-dev libdrm-dev libva-dev libvdpau-dev \
-                  libglibmm-2.68-dev libkf6coreaddons-dev libjpeg-dev libboost-regex-dev \
-                  libxxhash-dev liblz4-dev libhunspell-dev libgtk-3-dev libicu-dev \
-                  libxcb1-dev libxcb-keysyms1-dev libxcb-record0-dev libxcb-screensaver0-dev \
-                  libxcb-icccm4-dev libxcb-image0-dev libxcb-cursor-dev libxcb-util-dev libxcb-ewmh-dev \
-                  libxkbcommon-dev libxtst-dev libxrandr-dev libxrender-dev libxdamage-dev \
-                  libxcomposite-dev libxv-dev libgles-dev libgl-dev libegl-dev \
-                  libprotobuf-dev protobuf-compiler libabsl-dev libwebp-dev liblcms2-dev libexif-dev)
+            ${{ matrix.image }} bash -euxo pipefail -s << 'DEB_EOF'
+          DEPS="/usr/src/tdesktop/.deps-${DISTRO}"
+          mkdir -p "$DEPS" /tmp/deps-build
+          trap 'chown -R "${HOST_UID}:${HOST_GID}" "$DEPS" "/usr/src/tdesktop/.ccache-${DISTRO}" "/usr/src/tdesktop/out-${DISTRO}" 2>/dev/null || true' EXIT
 
-              DEPS="/usr/src/tdesktop/.deps-${DISTRO}"
-              mkdir -p "$DEPS" /tmp/deps-build
-              trap "chown -R \"${HOST_UID}:${HOST_GID}\" \"$DEPS\" \"/usr/src/tdesktop/.ccache-${DISTRO}\" \"/usr/src/tdesktop/out-${DISTRO}\" 2>/dev/null || true" EXIT
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build ccache pkg-config python3 git \
+            dpkg-dev fakeroot autoconf automake libtool curl wget ca-certificates \
+            gperf yasm nasm file \
+            qt6-base-dev qt6-base-private-dev qt6-svg-dev \
+            qt6-declarative-dev qt6-declarative-private-dev \
+            qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools \
+            libavcodec-dev libavformat-dev libavfilter-dev libswresample-dev libswscale-dev \
+            libssl-dev libbrotli-dev zlib1g-dev liblzma-dev libminizip-dev libbz2-dev \
+            libopenal-dev libopus-dev libvpx-dev libdav1d-dev libopenh264-dev \
+            libpipewire-0.3-dev libdrm-dev libva-dev libvdpau-dev \
+            libglibmm-2.68-dev libkf6coreaddons-dev libjpeg-dev libboost-regex-dev \
+            libxxhash-dev liblz4-dev libhunspell-dev libgtk-3-dev libicu-dev \
+            libxcb1-dev libxcb-keysyms1-dev libxcb-record0-dev libxcb-screensaver0-dev \
+            libxcb-icccm4-dev libxcb-image0-dev libxcb-cursor-dev libxcb-util-dev libxcb-ewmh-dev \
+            libxkbcommon-dev libxtst-dev libxrandr-dev libxrender-dev libxdamage-dev \
+            libxcomposite-dev libxv-dev libgles-dev libgl-dev libegl-dev \
+            libprotobuf-dev protobuf-compiler libabsl-dev libwebp-dev liblcms2-dev libexif-dev \
+            || (apt-get install -y --no-install-recommends software-properties-common && add-apt-repository -y universe && apt-get update && apt-get install -y --no-install-recommends \
+              build-essential cmake ninja-build ccache pkg-config python3 git \
+              dpkg-dev fakeroot autoconf automake libtool curl wget ca-certificates \
+              gperf yasm nasm file \
+              qt6-base-dev qt6-base-private-dev qt6-svg-dev \
+              qt6-declarative-dev qt6-declarative-private-dev \
+              qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools \
+              libavcodec-dev libavformat-dev libavfilter-dev libswresample-dev libswscale-dev \
+              libssl-dev libbrotli-dev zlib1g-dev liblzma-dev libminizip-dev libbz2-dev \
+              libopenal-dev libopus-dev libvpx-dev libdav1d-dev libopenh264-dev \
+              libpipewire-0.3-dev libdrm-dev libva-dev libvdpau-dev \
+              libglibmm-2.68-dev libkf6coreaddons-dev libjpeg-dev libboost-regex-dev \
+              libxxhash-dev liblz4-dev libhunspell-dev libgtk-3-dev libicu-dev \
+              libxcb1-dev libxcb-keysyms1-dev libxcb-record0-dev libxcb-screensaver0-dev \
+              libxcb-icccm4-dev libxcb-image0-dev libxcb-cursor-dev libxcb-util-dev libxcb-ewmh-dev \
+              libxkbcommon-dev libxtst-dev libxrandr-dev libxrender-dev libxdamage-dev \
+              libxcomposite-dev libxv-dev libgles-dev libgl-dev libegl-dev \
+              libprotobuf-dev protobuf-compiler libabsl-dev libwebp-dev liblcms2-dev libexif-dev)
 
-              if [ ! -f "$DEPS/lib/pkgconfig/rnnoise.pc" ] && [ ! -f "$DEPS/lib/x86_64-linux-gnu/pkgconfig/rnnoise.pc" ]; then
-                echo "=== Building rnnoise v0.2 ==="
-                cd /tmp/deps-build
-                git clone -b v0.2 --depth=1 https://github.com/xiph/rnnoise.git
-                cd rnnoise
-                ./autogen.sh
-                ./configure --prefix="$DEPS" --disable-shared --enable-static --disable-examples --disable-doc CFLAGS="-fPIC -O2"
-                make -j$(nproc)
-                make install
-                cd /tmp/deps-build && rm -rf rnnoise
-              fi
+          if [ ! -f "$DEPS/lib/pkgconfig/rnnoise.pc" ] && [ ! -f "$DEPS/lib/x86_64-linux-gnu/pkgconfig/rnnoise.pc" ]; then
+            echo "=== Building rnnoise v0.2 ==="
+            cd /tmp/deps-build
+            git clone -b v0.2 --depth=1 https://github.com/xiph/rnnoise.git
+            cd rnnoise
+            ./autogen.sh
+            ./configure --prefix="$DEPS" --disable-shared --enable-static --disable-examples --disable-doc CFLAGS="-fPIC -O2"
+            make -j$(nproc)
+            make install
+            cd /tmp/deps-build && rm -rf rnnoise
+          fi
 
-              if [ ! -d "$DEPS/lib/cmake/ada" ] && [ ! -d "$DEPS/lib64/cmake/ada" ]; then
-                echo "=== Building ada v3.2.4 ==="
-                cd /tmp/deps-build
-                git clone -b v3.2.4 --depth=1 https://github.com/ada-url/ada.git
-                cd ada
-                cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DADA_TESTING=OFF -DADA_TOOLS=OFF -DADA_INCLUDE_URL_PATTERN=OFF
-                cmake --build build -j$(nproc)
-                cmake --install build
-                cd /tmp/deps-build && rm -rf ada
-              fi
+          if [ ! -d "$DEPS/lib/cmake/ada" ] && [ ! -d "$DEPS/lib64/cmake/ada" ]; then
+            echo "=== Building ada v3.2.4 ==="
+            cd /tmp/deps-build
+            git clone -b v3.2.4 --depth=1 https://github.com/ada-url/ada.git
+            cd ada
+            cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DADA_TESTING=OFF -DADA_TOOLS=OFF -DADA_INCLUDE_URL_PATTERN=OFF
+            cmake --build build -j$(nproc)
+            cmake --install build
+            cd /tmp/deps-build && rm -rf ada
+          fi
 
-              if [ ! -d "$DEPS/lib/cmake/tde2e" ] && [ ! -d "$DEPS/lib64/cmake/tde2e" ]; then
-                echo "=== Building tde2e ==="
-                cd /tmp/deps-build
-                git init tde2e && cd tde2e
-                git remote add origin https://github.com/tdlib/td.git
-                git fetch --depth=1 origin 51743dfd01dff6179e2d8f7095729caa4e2222e9
-                git reset --hard FETCH_HEAD
-                cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DTD_E2E_ONLY=ON
-                cmake --build build -j$(nproc)
-                cmake --install build
-                cd /tmp/deps-build && rm -rf tde2e
-              fi
+          if [ ! -d "$DEPS/lib/cmake/tde2e" ] && [ ! -d "$DEPS/lib64/cmake/tde2e" ]; then
+            echo "=== Building tde2e ==="
+            cd /tmp/deps-build
+            git init tde2e && cd tde2e
+            git remote add origin https://github.com/tdlib/td.git
+            git fetch --depth=1 origin 51743dfd01dff6179e2d8f7095729caa4e2222e9
+            git reset --hard FETCH_HEAD
+            cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DTD_E2E_ONLY=ON
+            cmake --build build -j$(nproc)
+            cmake --install build
+            cd /tmp/deps-build && rm -rf tde2e
+          fi
 
-              if [ ! -d "$DEPS/lib/cmake/tg_owt" ] && [ ! -d "$DEPS/lib64/cmake/tg_owt" ]; then
-                echo "=== Building tg_owt ==="
-                cd /tmp/deps-build
-                git init tg_owt && cd tg_owt
-                git remote add origin https://github.com/desktop-app/tg_owt.git
-                git fetch --depth=1 origin 5c5c71258777d0196dbb3a09cc37d2f56ead28ab
-                git reset --hard FETCH_HEAD
-                git submodule update --init --recursive --depth=1
-                cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" -DTG_OWT_DLOPEN_PIPEWIRE=ON
-                cmake --build build -j$(nproc)
-                cmake --install build
-                cd /tmp/deps-build && rm -rf tg_owt
-              fi
+          if [ ! -d "$DEPS/lib/cmake/tg_owt" ] && [ ! -d "$DEPS/lib64/cmake/tg_owt" ]; then
+            echo "=== Building tg_owt ==="
+            cd /tmp/deps-build
+            git init tg_owt && cd tg_owt
+            git remote add origin https://github.com/desktop-app/tg_owt.git
+            git fetch --depth=1 origin 5c5c71258777d0196dbb3a09cc37d2f56ead28ab
+            git reset --hard FETCH_HEAD
+            git submodule update --init --recursive --depth=1
+            cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" -DTG_OWT_DLOPEN_PIPEWIRE=ON
+            cmake --build build -j$(nproc)
+            cmake --install build
+            cd /tmp/deps-build && rm -rf tg_owt
+          fi
 
-              echo "=== Configuring AyuGram (${DISTRO}) ==="
-              cd /usr/src/tdesktop
-              export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig:$DEPS/lib64/pkgconfig:$DEPS/lib/x86_64-linux-gnu/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-              cmake -S . -B "/usr/src/tdesktop/out-${DISTRO}" -GNinja \
-                -DCMAKE_BUILD_TYPE=Release \
-                -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-                -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-                -DCMAKE_INSTALL_PREFIX=/usr \
-                -DCMAKE_PREFIX_PATH="$DEPS" \
-                -DDESKTOP_APP_USE_PACKAGED=ON \
-                -DDESKTOP_APP_USE_PACKAGED_FONTS=ON \
-                -DDESKTOP_APP_USE_PACKAGED_RLOTTIE=OFF \
-                -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON \
-                -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
-                -DTDESKTOP_API_ID=2040 \
-                -DTDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627
+          echo "=== Configuring AyuGram (${DISTRO}) ==="
+          cd /usr/src/tdesktop
+          export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig:$DEPS/lib64/pkgconfig:$DEPS/lib/x86_64-linux-gnu/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          cmake -S . -B "/usr/src/tdesktop/out-${DISTRO}" -GNinja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_PREFIX_PATH="$DEPS" \
+            -DDESKTOP_APP_USE_PACKAGED=ON \
+            -DDESKTOP_APP_USE_PACKAGED_FONTS=ON \
+            -DDESKTOP_APP_USE_PACKAGED_RLOTTIE=OFF \
+            -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+            -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
+            -DTDESKTOP_API_ID=2040 \
+            -DTDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627
 
-              echo "=== Building AyuGram (${DISTRO}) ==="
-              ccache -s || true
-              cmake --build "/usr/src/tdesktop/out-${DISTRO}" --config Release -- -j$(nproc)
-              ccache -s || true
+          echo "=== Building AyuGram (${DISTRO}) ==="
+          ccache -s || true
+          cmake --build "/usr/src/tdesktop/out-${DISTRO}" --config Release -- -j$(nproc)
+          ccache -s || true
 
-              echo "=== Packaging DEB (${DISTRO}) ==="
-              rm -rf /tmp/pkg /tmp/shlib_work
-              DESTDIR=/tmp/pkg cmake --install "/usr/src/tdesktop/out-${DISTRO}"
-              strip -s /tmp/pkg/usr/bin/AyuGram
+          echo "=== Packaging DEB (${DISTRO}) ==="
+          rm -rf /tmp/pkg /tmp/shlib_work
+          DESTDIR=/tmp/pkg cmake --install "/usr/src/tdesktop/out-${DISTRO}"
+          strip -s /tmp/pkg/usr/bin/AyuGram
 
-              echo "=== Dynamic libraries check (ldd) ==="
-              ldd /tmp/pkg/usr/bin/AyuGram | grep -E "libavcodec|libavformat|libssl|libQt6Core|libbrotli" || true
+          echo "=== Dynamic libraries check (ldd) ==="
+          ldd /tmp/pkg/usr/bin/AyuGram | grep -E "libavcodec|libavformat|libssl|libQt6Core|libbrotli" || true
 
-              mkdir -p /tmp/shlib_work/debian
-              printf '%s\n' \
-                'Source: ayugram-desktop' \
-                'Section: net' \
-                'Priority: optional' \
-                'Maintainer: darakcheeff <darakcheeff@users.noreply.github.com>' \
-                '' \
-                'Package: ayugram-desktop' \
-                'Architecture: amd64' \
-                > /tmp/shlib_work/debian/control
-              cd /tmp/shlib_work
-              SHLIBS=$(dpkg-shlibdeps -O /tmp/pkg/usr/bin/AyuGram | sed "s/^shlibs:Depends=//")
+          mkdir -p /tmp/shlib_work/debian
+          printf '%s\n' \
+            'Source: ayugram-desktop' \
+            'Section: net' \
+            'Priority: optional' \
+            'Maintainer: darakcheeff <darakcheeff@users.noreply.github.com>' \
+            '' \
+            'Package: ayugram-desktop' \
+            'Architecture: amd64' \
+            > /tmp/shlib_work/debian/control
+          cd /tmp/shlib_work
+          SHLIBS=$(dpkg-shlibdeps -O /tmp/pkg/usr/bin/AyuGram | sed "s/^shlibs:Depends=//")
 
-              mkdir -p /tmp/pkg/DEBIAN
-              printf '%s\n' \
-                'Package: ayugram-desktop' \
-                "Version: ${DEB_VERSION}" \
-                'Architecture: amd64' \
-                'Section: net' \
-                'Priority: optional' \
-                'Maintainer: darakcheeff <darakcheeff@users.noreply.github.com>' \
-                "Depends: ${SHLIBS}" \
-                'Recommends: qt6-qpa-plugins, qt6-image-formats-plugins, qt6-wayland' \
-                "Description: Custom AyuGram Desktop (${DISTRO})" \
-                ' Custom AyuGram Desktop build linked dynamically against system libraries' \
-                ' (FFmpeg, Qt6, OpenSSL, Brotli) with security patches.' \
-                > /tmp/pkg/DEBIAN/control
+          mkdir -p /tmp/pkg/DEBIAN
+          printf '%s\n' \
+            'Package: ayugram-desktop' \
+            "Version: ${DEB_VERSION}" \
+            'Architecture: amd64' \
+            'Section: net' \
+            'Priority: optional' \
+            'Maintainer: darakcheeff <darakcheeff@users.noreply.github.com>' \
+            "Depends: ${SHLIBS}" \
+            'Recommends: qt6-qpa-plugins, qt6-image-formats-plugins, qt6-wayland' \
+            "Description: Custom AyuGram Desktop (${DISTRO})" \
+            ' Custom AyuGram Desktop build linked dynamically against system libraries' \
+            ' (FFmpeg, Qt6, OpenSSL, Brotli) with security patches.' \
+            > /tmp/pkg/DEBIAN/control
 
-              DEB_OUT="/usr/src/tdesktop/ayugram-desktop_${FULL_VERSION}_${DISTRO}_amd64.deb"
-              dpkg-deb --build --root-owner-group /tmp/pkg "$DEB_OUT"
-              dpkg-deb -I "$DEB_OUT"
-              ls -lh "$DEB_OUT"
-              chown -R "${HOST_UID}:${HOST_GID}" "$DEPS" "/usr/src/tdesktop/.ccache-${DISTRO}" "/usr/src/tdesktop/out-${DISTRO}" "$DEB_OUT"
-            '
+          DEB_OUT="/usr/src/tdesktop/ayugram-desktop_${FULL_VERSION}_${DISTRO}_amd64.deb"
+          dpkg-deb --build --root-owner-group /tmp/pkg "$DEB_OUT"
+          dpkg-deb -I "$DEB_OUT"
+          ls -lh "$DEB_OUT"
+          chown -R "${HOST_UID}:${HOST_GID}" "$DEPS" "/usr/src/tdesktop/.ccache-${DISTRO}" "/usr/src/tdesktop/out-${DISTRO}" "$DEB_OUT"
+          DEB_EOF
 
       - name: Upload DEB Artifact (${{ matrix.distro }})
         uses: actions/upload-artifact@v4
