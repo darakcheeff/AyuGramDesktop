@@ -18,6 +18,8 @@ find_program(QSB_EXECUTABLE qsb
         "${QT_DIR}/../../qt6/libexec"
         "${QT_DIR}/../../qt6/bin"
         "${QT_DIR}/../../../opt/qtshadertools/bin"
+        "/usr/lib/qt6/bin"
+        "/usr/lib/qt6/libexec"
     PATHS ENV PATH)
 
 if (NOT QSB_EXECUTABLE)

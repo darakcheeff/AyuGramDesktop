@@ -432,7 +432,7 @@ jobs:
             gperf yasm nasm file gobject-introspection meson \
             qt6-base-dev qt6-base-private-dev qt6-svg-dev \
             qt6-declarative-dev qt6-declarative-private-dev \
-            qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools qt6-shadertools-dev \
+            qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools qt6-shadertools-dev qt6-shader-baker \
             libavcodec-dev libavformat-dev libavfilter-dev libavutil-dev libswresample-dev libswscale-dev \
             libssl-dev libbrotli-dev zlib1g-dev liblzma-dev libminizip-dev libbz2-dev \
             libopenal-dev libopus-dev libvpx-dev libdav1d-dev libopenh264-dev \
@@ -450,7 +450,7 @@ jobs:
               gperf yasm nasm file gobject-introspection meson \
               qt6-base-dev qt6-base-private-dev qt6-svg-dev \
               qt6-declarative-dev qt6-declarative-private-dev \
-              qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools qt6-shadertools-dev \
+              qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools qt6-shadertools-dev qt6-shader-baker \
               libavcodec-dev libavformat-dev libavfilter-dev libavutil-dev libswresample-dev libswscale-dev \
               libssl-dev libbrotli-dev zlib1g-dev liblzma-dev libminizip-dev libbz2-dev \
               libopenal-dev libopus-dev libvpx-dev libdav1d-dev libopenh264-dev \
@@ -527,12 +527,19 @@ jobs:
           echo "=== Configuring AyuGram (${DISTRO}) ==="
           cd /usr/src/tdesktop
           export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig:$DEPS/lib64/pkgconfig:$DEPS/lib/x86_64-linux-gnu/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          export PATH="/usr/lib/qt6/bin:/usr/lib/qt6/libexec:$PATH"
+          QSB_BIN="$(command -v qsb || find /usr/lib /usr/bin -name qsb -type f 2>/dev/null | head -n1 || true)"
+          echo "Found QSB: ${QSB_BIN}"
+          if [ -f "/usr/src/tdesktop/out-${DISTRO}/CMakeCache.txt" ] && grep -q "QSB_EXECUTABLE.*NOTFOUND" "/usr/src/tdesktop/out-${DISTRO}/CMakeCache.txt"; then
+            rm -f "/usr/src/tdesktop/out-${DISTRO}/CMakeCache.txt"
+          fi
           cmake -S . -B "/usr/src/tdesktop/out-${DISTRO}" -GNinja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_PREFIX_PATH="$DEPS" \
+            -DQSB_EXECUTABLE="${QSB_BIN}" \
             -DDESKTOP_APP_USE_PACKAGED=ON \
             -DDESKTOP_APP_USE_PACKAGED_FONTS=ON \
             -DDESKTOP_APP_USE_PACKAGED_RLOTTIE=OFF \
