@@ -132,7 +132,7 @@ jobs:
       - name: Build AyuGram Binary
         run: |
           mkdir -p .ccache .deps-standalone out
-          docker run --rm -i \
+          docker run --rm -i -u 0 \
             -v "$GITHUB_WORKSPACE:/usr/src/tdesktop" \
             -e HOME=/usr/src/tdesktop \
             -e CC=gcc \
@@ -404,7 +404,7 @@ jobs:
             DEB_VERSION="${VERSION}"
             FULL_VERSION="${VERSION}"
           fi
-          docker run --rm -i \
+          docker run --rm -i -u 0 \
             -v "$GITHUB_WORKSPACE:/usr/src/tdesktop" \
             -e DEBIAN_FRONTEND=noninteractive \
             -e DISTRO="${{ matrix.distro }}" \
@@ -443,7 +443,7 @@ jobs:
             libxcb-icccm4-dev libxcb-image0-dev libxcb-cursor-dev libxcb-util-dev libxcb-ewmh-dev \
             libxkbcommon-dev libx11-dev libxext-dev libxfixes-dev libxtst-dev libxrandr-dev libxrender-dev libxdamage-dev \
             libxcomposite-dev libxv-dev libgles-dev libgl-dev libegl-dev \
-            libprotobuf-dev protobuf-compiler libabsl-dev libwebp-dev liblcms2-dev libexif-dev \
+            libprotobuf-dev protobuf-compiler libwebp-dev liblcms2-dev libexif-dev \
             || (apt-get install -y --no-install-recommends software-properties-common && add-apt-repository -y universe && apt-get update && apt-get install -y --no-install-recommends \
               build-essential cmake ninja-build ccache pkg-config python3 git \
               dpkg-dev fakeroot autoconf automake libtool curl wget ca-certificates \
@@ -461,7 +461,7 @@ jobs:
               libxcb-icccm4-dev libxcb-image0-dev libxcb-cursor-dev libxcb-util-dev libxcb-ewmh-dev \
               libxkbcommon-dev libx11-dev libxext-dev libxfixes-dev libxtst-dev libxrandr-dev libxrender-dev libxdamage-dev \
               libxcomposite-dev libxv-dev libgles-dev libgl-dev libegl-dev \
-              libprotobuf-dev protobuf-compiler libabsl-dev libwebp-dev liblcms2-dev libexif-dev)
+              libprotobuf-dev protobuf-compiler libwebp-dev liblcms2-dev libexif-dev)
 
           if [ ! -f "$DEPS/lib/pkgconfig/rnnoise.pc" ] && [ ! -f "$DEPS/lib/x86_64-linux-gnu/pkgconfig/rnnoise.pc" ]; then
             echo "=== Building rnnoise v0.2 ==="
@@ -507,7 +507,7 @@ jobs:
             git fetch --depth=1 origin 5c5c71258777d0196dbb3a09cc37d2f56ead28ab
             git reset --hard FETCH_HEAD
             git submodule update --init --recursive --depth=1
-            cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" -DTG_OWT_DLOPEN_PIPEWIRE=ON
+            cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" -DTG_OWT_DLOPEN_PIPEWIRE=ON -DCMAKE_DISABLE_FIND_PACKAGE_absl=ON -DCMAKE_DISABLE_FIND_PACKAGE_Crc32c=ON
             cmake --build build -j$(nproc)
             cmake --install build
             cd /tmp/deps-build && rm -rf tg_owt
