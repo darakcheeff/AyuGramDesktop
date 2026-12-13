@@ -429,7 +429,7 @@ jobs:
           apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build ccache pkg-config python3 git \
             dpkg-dev fakeroot autoconf automake libtool curl wget ca-certificates \
-            gperf yasm nasm file \
+            gperf yasm nasm file gobject-introspection meson \
             qt6-base-dev qt6-base-private-dev qt6-svg-dev \
             qt6-declarative-dev qt6-declarative-private-dev \
             qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools \
@@ -447,7 +447,7 @@ jobs:
             || (apt-get install -y --no-install-recommends software-properties-common && add-apt-repository -y universe && apt-get update && apt-get install -y --no-install-recommends \
               build-essential cmake ninja-build ccache pkg-config python3 git \
               dpkg-dev fakeroot autoconf automake libtool curl wget ca-certificates \
-              gperf yasm nasm file \
+              gperf yasm nasm file gobject-introspection meson \
               qt6-base-dev qt6-base-private-dev qt6-svg-dev \
               qt6-declarative-dev qt6-declarative-private-dev \
               qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools \
@@ -500,6 +500,17 @@ jobs:
           fi
 
           if [ ! -d "$DEPS/lib/cmake/tg_owt" ] && [ ! -d "$DEPS/lib64/cmake/tg_owt" ]; then
+            if [ "$DISTRO" = "ubuntu2604" ] && [ ! -f "$DEPS/lib/pkgconfig/libpipewire-0.3.pc" ] && [ ! -f "$DEPS/lib64/pkgconfig/libpipewire-0.3.pc" ]; then
+              echo "=== Building pipewire 0.3.62 headers for ${DISTRO} tg_owt ==="
+              rm -rf /tmp/pipewire-build
+              git clone -b 0.3.62 --depth=1 https://github.com/PipeWire/pipewire.git /tmp/pipewire-build
+              cd /tmp/pipewire-build
+              meson build --prefix="$DEPS" --buildtype=plain -Dtests=disabled -Dexamples=disabled -Dspa-plugins=disabled -Dsession-managers=
+              meson compile -C build
+              meson install -C build
+              cd /tmp/deps-build && rm -rf /tmp/pipewire-build
+            fi
+            export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig:$DEPS/lib64/pkgconfig:$DEPS/lib/x86_64-linux-gnu/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
             echo "=== Building tg_owt ==="
             cd /tmp/deps-build
             git init tg_owt && cd tg_owt
