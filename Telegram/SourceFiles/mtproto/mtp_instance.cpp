@@ -102,6 +102,8 @@ public:
 
 	[[nodiscard]] auto nonPremiumDelayedRequests() const
 	-> rpl::producer<mtpRequestId>;
+	[[nodiscard]] auto downloadFloodWait() const
+	-> rpl::producer<DownloadFloodWait>;
 	[[nodiscard]] rpl::producer<> frozenErrorReceived() const;
 
 	void restart();
@@ -290,6 +292,7 @@ private:
 	Fn<void(ShiftedDcId shiftedDcId)> _sessionResetHandler;
 
 	rpl::event_stream<mtpRequestId> _nonPremiumDelayedRequests;
+	rpl::event_stream<DownloadFloodWait> _downloadFloodWait;
 	rpl::event_stream<> _frozenErrorReceived;
 
 	base::Timer _checkDelayedTimer;
@@ -565,6 +568,11 @@ rpl::producer<ShiftedDcId> Instance::Private::restartsByTimeout() const {
 auto Instance::Private::nonPremiumDelayedRequests() const
 -> rpl::producer<mtpRequestId> {
 	return _nonPremiumDelayedRequests.events();
+}
+
+auto Instance::Private::downloadFloodWait() const
+-> rpl::producer<Instance::DownloadFloodWait> {
+	return _downloadFloodWait.events();
 }
 
 rpl::producer<> Instance::Private::frozenErrorReceived() const {
@@ -1551,6 +1559,14 @@ bool Instance::Private::onErrorDefault(
 		if (nonPremiumDelay) {
 			_nonPremiumDelayedRequests.fire_copy(requestId);
 		}
+		if (m1.hasMatch() || m2.hasMatch()) {
+			if (const auto shiftedDcId = queryRequestByDc(requestId)) {
+				const auto absShifted = qAbs(*shiftedDcId);
+				if (isDownloadDcId(absShifted)) {
+					_downloadFloodWait.fire({ BareDcId(absShifted), secs });
+				}
+			}
+		}
 
 		return true;
 	} else if ((code == 401 && type != u"AUTH_KEY_PERM_EMPTY"_q)
@@ -1945,6 +1961,10 @@ rpl::producer<ShiftedDcId> Instance::restartsByTimeout() const {
 
 rpl::producer<mtpRequestId> Instance::nonPremiumDelayedRequests() const {
 	return _private->nonPremiumDelayedRequests();
+}
+
+rpl::producer<Instance::DownloadFloodWait> Instance::downloadFloodWait() const {
+	return _private->downloadFloodWait();
 }
 
 rpl::producer<> Instance::frozenErrorReceived() const {

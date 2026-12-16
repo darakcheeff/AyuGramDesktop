@@ -14,29 +14,58 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_document.h"
 #include "apiwrap.h"
+#include "ayu/ayu_settings.h"
 #include "base/openssl_help.h"
 
 namespace Storage {
 namespace {
 
 constexpr auto kKillSessionTimeout = 15 * crl::time(1000);
-constexpr auto kStartWaitedInSession = 4 * kDownloadPartSize;
-constexpr auto kMaxWaitedInSession = 16 * kDownloadPartSize;
-constexpr auto kStartSessionsCount = 1;
-constexpr auto kMaxSessionsCount = 8;
-constexpr auto kMaxTrackedSessionRemoves = 64;
-constexpr auto kRetryAddSessionTimeout = 8 * crl::time(1000);
-constexpr auto kRetryAddSessionSuccesses = 3;
-constexpr auto kMaxTrackedSuccesses = kRetryAddSessionSuccesses
-	* kMaxTrackedSessionRemoves;
+constexpr auto kMaxWaitedInSessionLimit = 32 * kDownloadPartSize;
 constexpr auto kRemoveSessionAfterTimeouts = 4;
 constexpr auto kResetDownloadPrioritiesTimeout = crl::time(200);
 constexpr auto kBadRequestDurationThreshold = 8 * crl::time(1000);
+constexpr auto kStallCheckInterval = 2 * crl::time(1000);
+constexpr auto kStallTimeout = 8 * crl::time(1000);
+constexpr auto kRestartSessionCooldown = 12 * crl::time(1000);
 
-// Each (session remove by timeouts) we wait for time:
-// kRetryAddSessionTimeout * max(removesCount, kMaxTrackedSessionRemoves)
-// and for successes in all remaining sessions:
-// kRetryAddSessionSuccesses * max(removesCount, kMaxTrackedSessionRemoves)
+struct DownloadBoostProfile {
+	int startSessions = 1;
+	int maxSessions = 8;
+	int startWaited = 4 * kDownloadPartSize;
+	int maxWaited = 16 * kDownloadPartSize;
+	crl::time retryAddTimeout = 8 * crl::time(1000);
+	int retryAddSuccesses = 3;
+	int maxTrackedRemoves = 64;
+};
+
+[[nodiscard]] DownloadBoostProfile CurrentBoostProfile() {
+	switch (AyuSettings::getInstance().downloadSpeedBoost()) {
+	case DownloadSpeedBoost::Fast:
+		return {
+			.startSessions = 4,
+			.maxSessions = 8,
+			.startWaited = 8 * kDownloadPartSize,
+			.maxWaited = 24 * kDownloadPartSize,
+			.retryAddTimeout = 4 * crl::time(1000),
+			.retryAddSuccesses = 2,
+			.maxTrackedRemoves = 3,
+		};
+	case DownloadSpeedBoost::Aggressive:
+		return {
+			.startSessions = 8,
+			.maxSessions = 12,
+			.startWaited = 12 * kDownloadPartSize,
+			.maxWaited = 32 * kDownloadPartSize,
+			.retryAddTimeout = 3 * crl::time(1000),
+			.retryAddSuccesses = 1,
+			.maxTrackedRemoves = 2,
+		};
+	case DownloadSpeedBoost::Default:
+	default:
+		return {};
+	}
+}
 
 } // namespace
 
@@ -109,17 +138,33 @@ void DownloadManagerMtproto::Queue::removeSession(int index) {
 	}
 }
 
+auto DownloadManagerMtproto::Queue::cancelSession(int index)
+-> std::vector<std::pair<base::weak_ptr<Task>, int64>> {
+	auto result = std::vector<std::pair<base::weak_ptr<Task>, int64>>();
+	for (const auto &enqueued : _tasks) {
+		auto offsets = enqueued.task->cancelSessionRequests(index);
+		if (!offsets.empty()) {
+			const auto weak = base::make_weak(enqueued.task.get());
+			for (const auto offset : offsets) {
+				result.emplace_back(weak, offset);
+			}
+		}
+	}
+	return result;
+}
+
 DownloadManagerMtproto::DcSessionBalanceData::DcSessionBalanceData()
-: maxWaitedAmount(kStartWaitedInSession) {
+: maxWaitedAmount(CurrentBoostProfile().startWaited) {
 }
 
 DownloadManagerMtproto::DcBalanceData::DcBalanceData()
-: sessions(kStartSessionsCount) {
+: sessions(CurrentBoostProfile().startSessions) {
 }
 
 DownloadManagerMtproto::DownloadManagerMtproto(not_null<ApiWrap*> api)
 : _api(api)
 , _resetGenerationTimer([=] { resetGeneration(); })
+, _stallCheckTimer([=] { checkStalledSessions(); })
 , _killSessionsTimer([=] { killSessions(); }) {
 	_api->instance().restartsByTimeout(
 	) | rpl::filter([](MTP::ShiftedDcId shiftedDcId) {
@@ -128,6 +173,18 @@ DownloadManagerMtproto::DownloadManagerMtproto(not_null<ApiWrap*> api)
 		sessionTimedOut(
 			MTP::BareDcId(shiftedDcId),
 			MTP::GetDcIdShift(shiftedDcId));
+	}, _lifetime);
+
+	_api->instance().downloadFloodWait(
+	) | rpl::on_next([=](const MTP::Instance::DownloadFloodWait &info) {
+		auto &dc = _balanceData[info.dcId];
+		const auto until = crl::now() + crl::time(info.seconds + 2) * 1000;
+		dc.floodWaitUntil = std::max(dc.floodWaitUntil, until);
+	}, _lifetime);
+
+	AyuSettings::getInstance().downloadSpeedBoostChanges(
+	) | rpl::on_next([=] {
+		applyBoostSettings();
 	}, _lifetime);
 }
 
@@ -178,13 +235,22 @@ void DownloadManagerMtproto::checkSendNextAfterSuccess(MTP::DcId dcId) {
 }
 
 bool DownloadManagerMtproto::trySendNextPart(MTP::DcId dcId, Queue &queue) {
+	const auto profile = CurrentBoostProfile();
 	auto &balanceData = _balanceData[dcId];
+	const auto now = crl::now();
+	if (balanceData.sessions.size() < profile.startSessions
+		&& (!balanceData.floodWaitUntil || now >= balanceData.floodWaitUntil)) {
+		const auto target = std::min(profile.startSessions, profile.maxSessions);
+		while (int(balanceData.sessions.size()) < target) {
+			balanceData.sessions.emplace_back();
+		}
+	}
 	const auto &sessions = balanceData.sessions;
 	const auto bestIndex = [&] {
-		const auto proj = [](const DcSessionBalanceData &data) {
+		const auto proj = [&](const DcSessionBalanceData &data) {
 			return (data.requested < data.maxWaitedAmount)
 				? data.requested
-				: kMaxWaitedInSession;
+				: std::max(profile.maxWaited, kMaxWaitedInSessionLimit);
 		};
 		const auto j = ranges::min_element(sessions, ranges::less(), proj);
 		return (j->requested + kDownloadPartSize <= j->maxWaitedAmount)
@@ -209,7 +275,11 @@ int DownloadManagerMtproto::changeRequestedAmount(
 	const auto i = _balanceData.find(dcId);
 	Assert(i != _balanceData.end());
 	Assert(index < i->second.sessions.size());
+	const auto wasRequested = i->second.sessions[index].requested;
 	const auto result = (i->second.sessions[index].requested += delta);
+	if (delta > 0 && wasRequested == 0) {
+		i->second.sessions[index].lastActivity = crl::now();
+	}
 	i->second.totalRequested += delta;
 	const auto findNonEmptySession = [](const DcBalanceData &data) {
 		using namespace rpl::mappers;
@@ -220,8 +290,17 @@ int DownloadManagerMtproto::changeRequestedAmount(
 	};
 	if (delta > 0) {
 		killSessionsCancel(dcId);
+		if (!_stallCheckTimer.isActive()) {
+			_stallCheckTimer.callEach(kStallCheckInterval);
+		}
 	} else if (findNonEmptySession(i->second) == end(i->second.sessions)) {
 		killSessionsSchedule(dcId);
+		const auto anyActive = ranges::any_of(_balanceData, [](const auto &entry) {
+			return entry.second.totalRequested > 0;
+		});
+		if (!anyActive) {
+			_stallCheckTimer.cancel();
+		}
 	}
 	return result;
 }
@@ -233,15 +312,21 @@ void DownloadManagerMtproto::requestSucceeded(
 		crl::time timeAtRequestStart) {
 	using namespace rpl::mappers;
 
+	const auto profile = CurrentBoostProfile();
+	const auto maxTrackedSuccesses =
+		profile.retryAddSuccesses * profile.maxTrackedRemoves;
+
 	const auto i = _balanceData.find(dcId);
 	Assert(i != end(_balanceData));
 	auto &dc = i->second;
 	Assert(index < dc.sessions.size());
 	auto &data = dc.sessions[index];
+	const auto now = crl::now();
+	data.lastActivity = now;
 	const auto overloaded = (timeAtRequestStart <= dc.lastSessionRemove)
 		|| (amountAtRequestStart > data.maxWaitedAmount);
 	const auto parts = amountAtRequestStart / kDownloadPartSize;
-	const auto duration = (crl::now() - timeAtRequestStart);
+	const auto duration = (now - timeAtRequestStart);
 	DEBUG_LOG(("Download (%1,%2) request done, duration: %3, parts: %4%5"
 		).arg(dcId
 		).arg(index
@@ -260,19 +345,19 @@ void DownloadManagerMtproto::requestSucceeded(
 		return;
 	}
 	if (amountAtRequestStart == data.maxWaitedAmount
-		&& data.maxWaitedAmount < kMaxWaitedInSession) {
+		&& data.maxWaitedAmount < profile.maxWaited) {
 		data.maxWaitedAmount = std::min(
 			data.maxWaitedAmount + kDownloadPartSize,
-			kMaxWaitedInSession);
+			profile.maxWaited);
 		DEBUG_LOG(("Download (%1,%2) increased max waited amount %3."
 			).arg(dcId
 			).arg(index
 			).arg(data.maxWaitedAmount));
 	}
-	data.successes = std::min(data.successes + 1, kMaxTrackedSuccesses);
+	data.successes = std::min(data.successes + 1, maxTrackedSuccesses);
 	const auto notEnough = ranges::any_of(
 		dc.sessions,
-		_1 < (dc.sessionRemoveTimes + 1) * kRetryAddSessionSuccesses,
+		_1 < (dc.sessionRemoveTimes + 1) * profile.retryAddSuccesses,
 		&DcSessionBalanceData::successes);
 	if (notEnough) {
 		return;
@@ -283,11 +368,13 @@ void DownloadManagerMtproto::requestSucceeded(
 	if (dc.timeouts > 0) {
 		--dc.timeouts;
 		return;
-	} else if (dc.sessions.size() == kMaxSessionsCount) {
+	} else if (int(dc.sessions.size()) >= profile.maxSessions) {
 		return;
 	}
-	const auto now = crl::now();
-	const auto delay = (dc.sessionRemoveTimes + 1) * kRetryAddSessionTimeout;
+	if (dc.floodWaitUntil && now < dc.floodWaitUntil) {
+		return;
+	}
+	const auto delay = (dc.sessionRemoveTimes + 1) * profile.retryAddTimeout;
 	if (dc.lastSessionRemove && now < dc.lastSessionRemove + delay) {
 		return;
 	}
@@ -322,8 +409,17 @@ void DownloadManagerMtproto::sessionTimedOut(MTP::DcId dcId, int index) {
 	for (auto &session : dc.sessions) {
 		session.successes = 0;
 	}
-	if (dc.sessions.size() == kStartSessionsCount
+	const auto profile = CurrentBoostProfile();
+	const auto now = crl::now();
+	if (int(dc.sessions.size()) <= profile.startSessions
 		|| ++dc.timeouts < kRemoveSessionAfterTimeouts) {
+		if (AyuSettings::getInstance().autoReconnectDownloads()
+			&& dc.sessions[index].requested > 0
+			&& (!dc.floodWaitUntil || now >= dc.floodWaitUntil)
+			&& (!dc.sessions[index].lastRestart
+				|| now >= dc.sessions[index].lastRestart + kRestartSessionCooldown)) {
+			restartSession(dcId, index);
+		}
 		return;
 	}
 	dc.timeouts = 0;
@@ -331,8 +427,9 @@ void DownloadManagerMtproto::sessionTimedOut(MTP::DcId dcId, int index) {
 }
 
 void DownloadManagerMtproto::removeSession(MTP::DcId dcId) {
+	const auto profile = CurrentBoostProfile();
 	auto &dc = _balanceData[dcId];
-	Assert(dc.sessions.size() > kStartSessionsCount);
+	Assert(dc.sessions.size() > 1);
 	const auto index = int(dc.sessions.size() - 1);
 	DEBUG_LOG(("Download (%1,%2) removing, now sessions: %3"
 		).arg(dcId
@@ -342,7 +439,7 @@ void DownloadManagerMtproto::removeSession(MTP::DcId dcId) {
 	if (dc.sessionRemoveIndex == index) {
 		dc.sessionRemoveTimes = std::min(
 			dc.sessionRemoveTimes + 1,
-			kMaxTrackedSessionRemoves);
+			profile.maxTrackedRemoves);
 	} else {
 		dc.sessionRemoveIndex = index;
 		dc.sessionRemoveTimes = 1;
@@ -350,14 +447,91 @@ void DownloadManagerMtproto::removeSession(MTP::DcId dcId) {
 	auto &session = dc.sessions.back();
 
 	// Make sure we don't send anything to that session while redirecting.
-	session.requested += kMaxWaitedInSession * kMaxSessionsCount;
+	const auto sentinel = std::max(profile.maxWaited, kMaxWaitedInSessionLimit)
+		* std::max(profile.maxSessions, int(dc.sessions.size()));
+	session.requested += sentinel;
 	queue.removeSession(index);
-	Assert(session.requested == kMaxWaitedInSession * kMaxSessionsCount);
+	Assert(session.requested == sentinel);
 
 	dc.sessions.pop_back();
 	api().instance().killSession(MTP::downloadDcId(dcId, index));
 
 	dc.lastSessionRemove = crl::now();
+}
+
+void DownloadManagerMtproto::restartSession(MTP::DcId dcId, int index) {
+	const auto i = _balanceData.find(dcId);
+	if (i == end(_balanceData) || index < 0 || index >= int(i->second.sessions.size())) {
+		return;
+	}
+	const auto profile = CurrentBoostProfile();
+	const auto now = crl::now();
+	auto &dc = i->second;
+	auto &queue = _queues[dcId];
+	DEBUG_LOG(("Download (%1,%2) restarting stalled session.").arg(dcId).arg(index));
+
+	const auto pending = queue.cancelSession(index);
+	api().instance().killSession(MTP::downloadDcId(dcId, index));
+
+	auto &session = dc.sessions[index];
+	session.lastActivity = now;
+	session.lastRestart = now;
+	session.successes = 0;
+	session.maxWaitedAmount = profile.startWaited;
+
+	for (const auto &[weakTask, offset] : pending) {
+		if (const auto task = weakTask.get()) {
+			const auto target = chooseSessionIndex(dcId);
+			task->reissueOffset(offset, target);
+		}
+	}
+	checkSendNext(dcId, queue);
+}
+
+void DownloadManagerMtproto::checkStalledSessions() {
+	if (!AyuSettings::getInstance().autoReconnectDownloads()) {
+		return;
+	}
+	const auto now = crl::now();
+	auto targets = std::vector<std::pair<MTP::DcId, int>>();
+	for (const auto &[dcId, dc] : _balanceData) {
+		if (dc.totalRequested <= 0) {
+			continue;
+		}
+		if (dc.floodWaitUntil && now < dc.floodWaitUntil) {
+			continue;
+		}
+		for (auto i = 0; i < int(dc.sessions.size()); ++i) {
+			const auto &session = dc.sessions[i];
+			if (session.requested > 0
+				&& session.lastActivity > 0
+				&& (now - session.lastActivity) >= kStallTimeout
+				&& (!session.lastRestart
+					|| (now - session.lastRestart) >= kRestartSessionCooldown)) {
+				targets.emplace_back(dcId, i);
+				break;
+			}
+		}
+	}
+	for (const auto &[dcId, index] : targets) {
+		restartSession(dcId, index);
+	}
+}
+
+void DownloadManagerMtproto::applyBoostSettings() {
+	const auto profile = CurrentBoostProfile();
+	for (auto &[dcId, dc] : _balanceData) {
+		while (int(dc.sessions.size()) < profile.startSessions) {
+			dc.sessions.emplace_back();
+		}
+		for (auto &session : dc.sessions) {
+			session.maxWaitedAmount = std::clamp(
+				session.maxWaitedAmount,
+				profile.startWaited,
+				profile.maxWaited);
+		}
+	}
+	checkSendNext();
 }
 
 void DownloadManagerMtproto::killSessionsSchedule(MTP::DcId dcId) {
@@ -506,6 +680,35 @@ void DownloadMtprotoTask::removeSession(int sessionIndex) {
 			Assert(newIndex < sessionIndex);
 			makeRequest({ offset, newIndex });
 		}
+	}
+}
+
+std::vector<int64> DownloadMtprotoTask::cancelSessionRequests(
+		int sessionIndex) {
+	struct Cancelled {
+		mtpRequestId requestId = 0;
+		int64 offset = 0;
+	};
+	auto cancelled = std::vector<Cancelled>();
+	for (const auto &[requestId, requestData] : _sentRequests) {
+		if (requestData.sessionIndex == sessionIndex) {
+			cancelled.push_back({ requestId, requestData.offset });
+		}
+	}
+	auto result = std::vector<int64>();
+	for (const auto &[requestId, offset] : cancelled) {
+		const auto needReissue = (requestId != _cdnHashesRequestId);
+		cancelRequest(requestId);
+		if (needReissue) {
+			result.push_back(offset);
+		}
+	}
+	return result;
+}
+
+void DownloadMtprotoTask::reissueOffset(int64 offset, int sessionIndex) {
+	if (!haveSentRequestForOffset(offset)) {
+		makeRequest({ offset, sessionIndex });
 	}
 }
 

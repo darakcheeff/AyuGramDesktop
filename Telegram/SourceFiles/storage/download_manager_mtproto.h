@@ -73,6 +73,8 @@ private:
 		[[nodiscard]] bool empty() const;
 		[[nodiscard]] Task *nextTask(bool onlyHighestPriority) const;
 		void removeSession(int index);
+		[[nodiscard]] std::vector<std::pair<base::weak_ptr<Task>, int64>>
+			cancelSession(int index);
 
 	private:
 		struct Enqueued {
@@ -88,12 +90,15 @@ private:
 		int requested = 0;
 		int successes = 0; // Since last timeout in this dc in any session.
 		int maxWaitedAmount = 0;
+		crl::time lastActivity = 0;
+		crl::time lastRestart = 0;
 	};
 	struct DcBalanceData {
 		DcBalanceData();
 
 		std::vector<DcSessionBalanceData> sessions;
 		crl::time lastSessionRemove = 0;
+		crl::time floodWaitUntil = 0;
 		int sessionRemoveIndex = 0;
 		int sessionRemoveTimes = 0;
 		int timeouts = 0; // Since all sessions had successes >= required.
@@ -112,6 +117,9 @@ private:
 	void resetGeneration();
 	void sessionTimedOut(MTP::DcId dcId, int index);
 	void removeSession(MTP::DcId dcId);
+	void restartSession(MTP::DcId dcId, int index);
+	void checkStalledSessions();
+	void applyBoostSettings();
 
 	const not_null<ApiWrap*> _api;
 
@@ -120,6 +128,7 @@ private:
 
 	base::flat_map<MTP::DcId, DcBalanceData> _balanceData;
 	base::Timer _resetGenerationTimer;
+	base::Timer _stallCheckTimer;
 
 	base::flat_map<MTP::DcId, crl::time> _killSessionsWhen;
 	base::Timer _killSessionsTimer;
@@ -157,6 +166,8 @@ public:
 	[[nodiscard]] virtual bool readyToRequest() const = 0;
 	void loadPart(int sessionIndex);
 	void removeSession(int sessionIndex);
+	[[nodiscard]] std::vector<int64> cancelSessionRequests(int sessionIndex);
+	void reissueOffset(int64 offset, int sessionIndex);
 
 	void refreshFileReferenceFrom(
 		const Data::UpdatedFileReferences &updates,

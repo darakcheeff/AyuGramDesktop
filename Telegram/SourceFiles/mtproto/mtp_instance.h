@@ -142,8 +142,14 @@ public:
 	void restartedByTimeout(ShiftedDcId shiftedDcId);
 	[[nodiscard]] rpl::producer<ShiftedDcId> restartsByTimeout() const;
 
+	struct DownloadFloodWait {
+		DcId dcId = 0;
+		int seconds = 0;
+	};
 	[[nodiscard]] auto nonPremiumDelayedRequests() const
 		-> rpl::producer<mtpRequestId>;
+	[[nodiscard]] auto downloadFloodWait() const
+		-> rpl::producer<DownloadFloodWait>;
 	[[nodiscard]] rpl::producer<> frozenErrorReceived() const;
 
 	void syncHttpUnixtime();

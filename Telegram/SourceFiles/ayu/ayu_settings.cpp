@@ -681,6 +681,18 @@ void AyuSettings::setLocalPremium(bool val) {
 	save();
 }
 
+void AyuSettings::setDownloadSpeedBoost(DownloadSpeedBoost val) {
+	if (_downloadSpeedBoost.current() == val) return;
+	_downloadSpeedBoost = val;
+	save();
+}
+
+void AyuSettings::setAutoReconnectDownloads(bool val) {
+	if (_autoReconnectDownloads.current() == val) return;
+	_autoReconnectDownloads = val;
+	save();
+}
+
 void AyuSettings::setShowChannelReactions(bool val) {
 	if (_showChannelReactions.current() == val) return;
 	_showChannelReactions = val;
@@ -1103,6 +1115,8 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"removeMessageTail", s._removeMessageTail.current()},
 		{"disableNotificationsDelay", s._disableNotificationsDelay.current()},
 		{"localPremium", s._localPremium.current()},
+		{"downloadSpeedBoost", s._downloadSpeedBoost.current()},
+		{"autoReconnectDownloads", s._autoReconnectDownloads.current()},
 		{"showChannelReactions", s._showChannelReactions.current()},
 		{"showGroupReactions", s._showGroupReactions.current()},
 		{"showPrivateChatReactions", s._showPrivateChatReactions.current()},
@@ -1207,6 +1221,8 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._removeMessageTail = j.value("removeMessageTail", defaults._removeMessageTail.current());
 	s._disableNotificationsDelay = j.value("disableNotificationsDelay", defaults._disableNotificationsDelay.current());
 	s._localPremium = j.value("localPremium", defaults._localPremium.current());
+	s._downloadSpeedBoost = j.value("downloadSpeedBoost", defaults._downloadSpeedBoost.current());
+	s._autoReconnectDownloads = j.value("autoReconnectDownloads", defaults._autoReconnectDownloads.current());
 	s._showChannelReactions = j.value("showChannelReactions", defaults._showChannelReactions.current());
 	s._showGroupReactions = j.value("showGroupReactions", defaults._showGroupReactions.current());
 	s._showPrivateChatReactions = j.value("showPrivateChatReactions", defaults._showPrivateChatReactions.current());

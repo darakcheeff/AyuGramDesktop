@@ -12,8 +12,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/file_utilities.h"
+#include "core/mime_type.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
+#include "data/data_download_manager.h"
 #include "data/data_file_click_handler.h"
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
@@ -74,6 +76,9 @@ void AddAction(
 
 	const auto weak = base::make_weak(controller);
 	const auto saveImages = [=](const QString &folderPath) {
+		if (photos.empty()) {
+			return;
+		}
 		const auto controller = weak.get();
 		if (!controller) {
 			return;
@@ -181,52 +186,105 @@ void AddAction(
 		}
 	};
 	const auto saveDocuments = [=](const QString &folderPath) {
+		auto usedPaths = base::flat_set<QString>();
 		for (const auto &[document, origin] : documents) {
 			if (!folderPath.isEmpty()) {
-				const auto name =
-					base::FileNameFromUserString(document->filename());
-				document->save(origin, folderPath + name);
+				QDir().mkpath(folderPath);
+				auto name = base::FileNameFromUserString(
+					document->filename());
+				if (name.isEmpty()) {
+					const auto patterns = Core::MimeTypeForName(
+						document->mimeString()).globPatterns();
+					const auto ext = patterns.isEmpty()
+						? (document->isVideoFile()
+							? u".mp4"_q
+							: document->isVoiceMessage()
+							? u".ogg"_q
+							: QString())
+						: QString(patterns.front()).replace('*', QString());
+					const auto prefix = document->isVideoFile()
+						? u"video"_q
+						: document->isVoiceMessage()
+						? u"audio"_q
+						: u"doc"_q;
+					name = QFileInfo(filedialogDefaultName(
+						prefix,
+						ext,
+						folderPath)).fileName();
+				}
+				const auto info = QFileInfo(name);
+				const auto baseName = info.completeBaseName();
+				const auto suffix = info.suffix().isEmpty()
+					? QString()
+					: ('.' + info.suffix());
+				auto candidate = folderPath + name;
+				auto index = 2;
+				while (usedPaths.contains(candidate)
+					|| QFileInfo::exists(candidate)) {
+					candidate = folderPath
+						+ baseName
+						+ u" (%1)"_q.arg(index++)
+						+ suffix;
+				}
+				usedPaths.insert(candidate);
+				document->save(origin, candidate);
+				if (document->loading()
+					&& !document->loadingFilePath().isEmpty()) {
+					if (const auto item = document->owner().message(origin)) {
+						Core::App().downloadManager().addLoading({
+							.item = item,
+							.document = document,
+						});
+					}
+				}
 			} else {
 				DocumentSaveClickHandler::SaveAndTrack(origin, document);
 			}
 		}
 	};
 
-	menu->addAction(text, [=] {
-		const auto save = [=](const QString &folderPath) {
-			saveImages(folderPath);
-			saveDocuments(folderPath);
-			callback();
-		};
+	const auto save = [=](const QString &folderPath) {
+		saveImages(folderPath);
+		saveDocuments(folderPath);
+		callback();
+	};
+	const auto chooseFolderAndSave = [=] {
 		const auto controller = weak.get();
 		if (!controller) {
 			return;
 		}
+		const auto initialPath = [] {
+			const auto path = Core::App().settings().downloadPath();
+			if (!path.isEmpty() && path != FileDialog::Tmp()) {
+				return path.left(path.size()
+					- (path.endsWith('/') ? 1 : 0));
+			}
+			return QString();
+		}();
+		const auto handleFolder = [=](const QString &result) {
+			if (!result.isEmpty()) {
+				const auto folderPath = result.endsWith('/')
+					? result
+					: (result + '/');
+				save(folderPath);
+			}
+		};
+		FileDialog::GetFolder(
+			controller->window().widget().get(),
+			tr::lng_download_path_choose(tr::now),
+			initialPath,
+			handleFolder);
+	};
+
+	menu->addAction(text, [=] {
 		if (Core::App().settings().askDownloadPath()) {
-			const auto initialPath = [] {
-				const auto path = Core::App().settings().downloadPath();
-				if (!path.isEmpty() && path != FileDialog::Tmp()) {
-					return path.left(path.size()
-						- (path.endsWith('/') ? 1 : 0));
-				}
-				return QString();
-			}();
-			const auto handleFolder = [=](const QString &result) {
-				if (!result.isEmpty()) {
-					const auto folderPath = result.endsWith('/')
-						? result
-						: (result + '/');
-					save(folderPath);
-				}
-			};
-			FileDialog::GetFolder(
-				controller->window().widget().get(),
-				tr::lng_download_path_choose(tr::now),
-				initialPath,
-				handleFolder);
+			chooseFolderAndSave();
 		} else {
 			save(QString());
 		}
+	}, icon);
+	menu->addAction(tr::lng_context_save_file(tr::now), [=] {
+		chooseFolderAndSave();
 	}, icon);
 }
 

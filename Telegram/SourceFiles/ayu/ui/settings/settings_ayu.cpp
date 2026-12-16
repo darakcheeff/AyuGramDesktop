@@ -664,11 +664,34 @@ void BuildSpyEssentials(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 void BuildOther(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	builder.addSubsectionTitle(tr::ayu_MessageSavingOtherHeader());
 
+	auto *settings = &AyuSettings::getInstance();
+
 	ayu.addSettingToggle({
 		.id = u"ayu/localPremium"_q,
 		.title = tr::ayu_LocalPremium(),
 		.getter = &AyuSettings::localPremium,
 		.setter = &AyuSettings::setLocalPremium,
+	});
+	ayu.addChooseButton({
+		.id = u"ayu/downloadSpeedBoost"_q,
+		.title = rpl::single(QString::fromUtf8("Ускорение загрузки (Download Boost)")),
+		.boxTitle = rpl::single(QString::fromUtf8("Режим загрузки файлов")),
+		.initialSelection = static_cast<int>(settings->downloadSpeedBoost()),
+		.options = {
+			QString::fromUtf8("Стандарт (1–8 потоков)"),
+			QString::fromUtf8("Ускоренный (4–8 потоков)"),
+			QString::fromUtf8("Агрессивный (8–12 потоков)"),
+		},
+		.setter = [](int index) {
+			AyuSettings::getInstance().setDownloadSpeedBoost(
+				static_cast<DownloadSpeedBoost>(index));
+		},
+	});
+	ayu.addSettingToggle({
+		.id = u"ayu/autoReconnectDownloads"_q,
+		.title = rpl::single(QString::fromUtf8("Авто-переподключение зависших загрузок")),
+		.getter = &AyuSettings::autoReconnectDownloads,
+		.setter = &AyuSettings::setAutoReconnectDownloads,
 	});
 	ayu.addSettingToggle({
 		.id = u"ayu/disableAds"_q,
