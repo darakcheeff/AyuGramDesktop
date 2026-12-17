@@ -511,19 +511,23 @@ jobs:
           	void doAction(const QString &actionName) override;
 
           #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+          #define AYU_QT65_OVERRIDE override
+          #else
+          #define AYU_QT65_OVERRIDE
+          #endif
           	// Selection. Exposed (via interface_cast) only for a List container, so UI
           	// Automation drives SelectionItem.Select() through pressAction() (a list
           	// item only implements pressAction, not toggleAction) and resolves the
           	// selected item from state().selected.
-          	int selectedItemCount() const override;
-          	QList<QAccessibleInterface*> selectedItems() const override;
-          	QAccessibleInterface *selectedItem(int selectionIndex) const override;
-          	bool isSelected(QAccessibleInterface *childItem) const override;
-          	bool select(QAccessibleInterface *childItem) override;
-          	bool unselect(QAccessibleInterface *childItem) override;
-          	bool selectAll() override;
-          	bool clear() override;
-          #endif
+          	int selectedItemCount() const AYU_QT65_OVERRIDE;
+          	QList<QAccessibleInterface*> selectedItems() const AYU_QT65_OVERRIDE;
+          	QAccessibleInterface *selectedItem(int selectionIndex) const AYU_QT65_OVERRIDE;
+          	bool isSelected(QAccessibleInterface *childItem) const AYU_QT65_OVERRIDE;
+          	bool select(QAccessibleInterface *childItem) AYU_QT65_OVERRIDE;
+          	bool unselect(QAccessibleInterface *childItem) AYU_QT65_OVERRIDE;
+          	bool selectAll() AYU_QT65_OVERRIDE;
+          	bool clear() AYU_QT65_OVERRIDE;
+          #undef AYU_QT65_OVERRIDE
 
           #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
           	// Attributes. Exposed (via interface_cast) only when the widget reports an
@@ -560,12 +564,6 @@ jobs:
                   text,
                   "\tif (type == QAccessible::SelectionInterface",
                   "\t\treturn static_cast<QAccessibleSelectionInterface*>(this);\n\t}",
-                  "#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)",
-              )
-              text = wrap_block(
-                  text,
-                  "int Widget::selectedItemCount() const {",
-                  "bool Widget::clear() {\n\treturn false; // Single-selection container.\n}",
                   "#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)",
               )
 
