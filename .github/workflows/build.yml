@@ -455,78 +455,148 @@ jobs:
           endif()
           OPENAL_EOF
 
+          cat << 'ACC_H_EOF' > Telegram/lib_ui/ui/accessible/ui_accessible_widget.h
+          // This file is part of Desktop App Toolkit,
+          // a set of libraries for developing nice desktop applications.
+          //
+          // For license and copyright information please follow this link:
+          // https://github.com/desktop-app/legal/blob/master/LEGAL
+          //
+          #pragma once
+
+          #include <QAccessibleWidget>
+
+          namespace Ui {
+          class RpWidget;
+          } // namespace Ui
+
+          namespace Ui::Accessible {
+
+          class Widget
+          	: public QAccessibleWidget
+          #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+          	, public QAccessibleSelectionInterface
+          #endif
+          #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+          	, public QAccessibleAttributesInterface
+          #endif
+          {
+          public:
+          	explicit Widget(not_null<RpWidget*> widget);
+
+          	[[nodiscard]] not_null<RpWidget*> rp() const;
+
+          	// Interface cast.
+          	void *interface_cast(QAccessible::InterfaceType type) override;
+
+          	// Identity.
+          	QAccessible::Role role() const override;
+          	QAccessible::State state() const override;
+
+          	// Content.
+          	QString text(QAccessible::Text t) const override;
+
+          	// Children.
+          	int childCount() const override;
+          	QAccessibleInterface* child(int index) const override;
+          	int indexOfChild(const QAccessibleInterface* child) const override;
+          	QAccessibleInterface* childAt(int x, int y) const override;
+          	QAccessibleInterface* focusChild() const override;
+
+          	// Navigation.
+          	QAccessibleInterface* parent() const override;
+
+          	// Actions.
+          	QStringList actionNames() const override;
+          	void doAction(const QString &actionName) override;
+
+          #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+          	// Selection. Exposed (via interface_cast) only for a List container, so UI
+          	// Automation drives SelectionItem.Select() through pressAction() (a list
+          	// item only implements pressAction, not toggleAction) and resolves the
+          	// selected item from state().selected.
+          	int selectedItemCount() const override;
+          	QList<QAccessibleInterface*> selectedItems() const override;
+          	QAccessibleInterface *selectedItem(int selectionIndex) const override;
+          	bool isSelected(QAccessibleInterface *childItem) const override;
+          	bool select(QAccessibleInterface *childItem) override;
+          	bool unselect(QAccessibleInterface *childItem) override;
+          	bool selectAll() override;
+          	bool clear() override;
+          #endif
+
+          #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+          	// Attributes. Exposed (via interface_cast) only when the widget reports an
+          	// accessibilityOrientation(), so UI Automation can announce a horizontal or
+          	// vertical orientation.
+          	QList<QAccessible::Attribute> attributeKeys() const override;
+          	QVariant attributeValue(QAccessible::Attribute key) const override;
+          #endif
+
+          };
+
+          } // namespace Ui::Accessible
+          ACC_H_EOF
+
           python3 - << 'PY_EOF'
-          import os, re
+          import os
 
-          def wrap_brace_block(src, needle, guard):
-              idx = src.find(needle)
-              if idx == -1:
+          def wrap_block(src, start_marker, end_marker, guard):
+              s = src.find(start_marker)
+              if s == -1:
                   return src
-              start = src.rfind("\n", 0, idx) + 1
-              brace = src.find("{", idx)
-              depth = 0
-              end = brace
-              while end < len(src):
-                  if src[end] == "{":
-                      depth += 1
-                  elif src[end] == "}":
-                      depth -= 1
-                      if depth == 0:
-                          end += 1
-                          break
-                  end += 1
-              return src[:start] + guard + "\n" + src[start:end] + "\n#endif" + src[end:]
-
-          h_path = "Telegram/lib_ui/ui/accessible/ui_accessible_widget.h"
-          if os.path.exists(h_path):
-              with open(h_path, "r") as f:
-                  h_text = f.read()
-              if "QT_VERSION_CHECK(6, 8, 0)" not in h_text:
-                  h_text = re.sub(
-                      r'[ \t]*,\s*public\s+QAccessibleAttributesInterface',
-                      '\n#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)\n\t, public QAccessibleAttributesInterface\n#endif\n',
-                      h_text,
-                  )
-                  h_text = re.sub(
-                      r'([ \t]*QList<QAccessible::Attribute>\s+attributeKeys\([^\n]*\n[ \t]*QVariant\s+attributeValue\([^\n]*)',
-                      r'#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)\n\1\n#endif',
-                      h_text,
-                  )
-                  with open(h_path, "w") as f:
-                      f.write(h_text)
+              e = src.find(end_marker, s)
+              if e == -1:
+                  return src
+              e += len(end_marker)
+              return src[:s] + guard + "\n" + src[s:e] + "\n#endif" + src[e:]
 
           p = "Telegram/lib_ui/ui/accessible/ui_accessible_widget.cpp"
           with open(p, "r") as f:
               text = f.read()
-          old_append = "result.append(QAccessible::Attribute::Orientation);"
-          if old_append in text and "QT_VERSION_CHECK(6, 11, 0)" not in text:
+
+          if "QT_VERSION_CHECK(6, 5, 0)" not in text:
+              text = wrap_block(
+                  text,
+                  "\tif (type == QAccessible::SelectionInterface",
+                  "\t\treturn static_cast<QAccessibleSelectionInterface*>(this);\n\t}",
+                  "#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)",
+              )
+              text = wrap_block(
+                  text,
+                  "int Widget::selectedItemCount() const {",
+                  "bool Widget::clear() {\n\treturn false; // Single-selection container.\n}",
+                  "#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)",
+              )
+
+          if "QT_VERSION_CHECK(6, 11, 0)" not in text:
+              old_append = "result.append(QAccessible::Attribute::Orientation);"
               text = text.replace(
                   old_append,
                   "#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)\n\t\t" + old_append + "\n#endif",
                   1,
               )
-          text = wrap_brace_block(
-              text,
-              "if (key == QAccessible::Attribute::Orientation) {",
-              "#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)",
-          )
-          if "QT_VERSION_CHECK(6, 8, 0)" not in text:
-              text = re.sub(
-                  r'(case\s+QAccessible::AttributesInterface\s*:.*?return\s+static_cast<QAccessibleAttributesInterface\*>\(this\)\s*;)',
-                  r'#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)\n\t\1\n#endif',
+              text = wrap_block(
                   text,
-                  flags=re.S,
+                  "\tif (key == QAccessible::Attribute::Orientation) {",
+                  "\t\t}\n\t}",
+                  "#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)",
               )
-              text = wrap_brace_block(
+
+          if "QT_VERSION_CHECK(6, 8, 0)" not in text:
+              text = wrap_block(
+                  text,
+                  "\tif (type == QAccessible::AttributesInterface",
+                  "\t\treturn static_cast<QAccessibleAttributesInterface*>(this);\n\t}",
+                  "#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)",
+              )
+              text = wrap_block(
                   text,
                   "QList<QAccessible::Attribute> Widget::attributeKeys() const {",
+                  "\treturn QVariant();\n}",
                   "#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)",
               )
-              text = wrap_brace_block(
-                  text,
-                  "QVariant Widget::attributeValue(QAccessible::Attribute key) const {",
-                  "#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)",
-              )
+
           with open(p, "w") as f:
               f.write(text)
 

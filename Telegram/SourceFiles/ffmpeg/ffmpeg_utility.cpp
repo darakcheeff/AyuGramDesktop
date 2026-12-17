@@ -727,12 +727,20 @@ int DurationByPacket(const Packet &packet, AVRational timeBase) {
 }
 
 int ReadRotationFromMetadata(not_null<AVStream*> stream) {
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(60, 29, 100)
 	const auto displaymatrix = av_packet_side_data_get(
 		stream->codecpar->coded_side_data,
 		stream->codecpar->nb_coded_side_data,
 		AV_PKT_DATA_DISPLAYMATRIX);
-	if (displaymatrix) {
-		const auto matrix = (int32_t*)displaymatrix->data;
+	const auto displaymatrixData = displaymatrix ? displaymatrix->data : nullptr;
+#else
+	const auto displaymatrixData = av_stream_get_side_data(
+		stream,
+		AV_PKT_DATA_DISPLAYMATRIX,
+		nullptr);
+#endif
+	if (displaymatrixData) {
+		const auto matrix = (int32_t*)displaymatrixData;
 		const auto angle = av_display_rotation_get(matrix);
 		if (std::isfinite(angle)) {
 			if (const auto result = NormalizeRotation(
