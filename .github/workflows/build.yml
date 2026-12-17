@@ -616,6 +616,35 @@ jobs:
                   with open(sa, "w") as f:
                       f.write(sa_text)
 
+          wv_gtk = "Telegram/lib_webview/webview/platform/linux/webview_linux_webkitgtk.cpp"
+          if os.path.exists(wv_gtk):
+              with open(wv_gtk, "r") as f:
+                  t = f.read()
+              t = t.replace("QByteArray(stream->mime())", "QByteArray::fromStdString(stream->mime())")
+              with open(wv_gtk, "w") as f:
+                  f.write(t)
+
+          wv_http = "Telegram/lib_webview/webview/platform/linux/webview_linux_http_server.cpp"
+          if os.path.exists(wv_http):
+              with open(wv_http, "r") as f:
+                  t = f.read()
+              old_fmt = (
+                  "\t\t\tsocket->write(\n"
+                  "\t\t\t\tstd::format(\n"
+                  "\t\t\t\t\t\"{}: {}\\r\\n\",\n"
+                  "\t\t\t\t\tname,\n"
+                  "\t\t\t\t\treply->rawHeader(name).toStdString()\n"
+                  "\t\t\t\t).c_str()\n"
+                  "\t\t\t);"
+              )
+              if old_fmt in t:
+                  t = t.replace(
+                      old_fmt,
+                      '\t\t\tsocket->write(QByteArray(name) + ": " + reply->rawHeader(name) + "\\r\\n");',
+                  )
+              with open(wv_http, "w") as f:
+                  f.write(t)
+
           sr = "Telegram/lib_base/base/platform/linux/base_screen_reader_state_linux.cpp"
           if os.path.exists(sr):
               with open(sr, "r") as f:
