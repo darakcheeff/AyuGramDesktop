@@ -113,6 +113,37 @@ jobs:
 
           sed -i 's/PROPERTIES FOLDER "(external)"/PROPERTIES FOLDER "(external)" UNITY_BUILD OFF/' cmake/external/cmark_gfm/CMakeLists.txt
 
+          cat << 'BOOST_EOF' > cmake/external/boost/CMakeLists.txt
+          add_library(external_boost_regex INTERFACE IMPORTED GLOBAL)
+          add_library(desktop-app::external_boost_regex ALIAS external_boost_regex)
+
+          target_compile_definitions(external_boost_regex
+          INTERFACE
+              BOOST_NO_INTRINSIC_WCHAR_T
+              BOOST_REGEX_NO_W32
+          )
+
+          if (DESKTOP_APP_USE_PACKAGED OR LINUX)
+              find_package(Boost COMPONENTS regex QUIET)
+              if (Boost_REGEX_FOUND OR TARGET Boost::regex)
+                  target_link_libraries(external_boost_regex INTERFACE Boost::regex)
+              else()
+                  find_package(Boost REQUIRED)
+                  if (TARGET Boost::headers)
+                      target_link_libraries(external_boost_regex INTERFACE Boost::headers)
+                  else()
+                      target_link_libraries(external_boost_regex INTERFACE Boost::boost)
+                  endif()
+              endif()
+              return()
+          endif()
+
+          target_include_directories(external_boost_regex SYSTEM
+          INTERFACE
+              ${libs_loc}/regex/include
+          )
+          BOOST_EOF
+
       - name: Pull build container
         run: |
           docker pull ghcr.io/telegramdesktop/tdesktop/centos_env:latest
@@ -480,7 +511,7 @@ jobs:
             gperf yasm nasm file gobject-introspection meson \
             qt6-base-dev qt6-base-private-dev qt6-svg-dev \
             qt6-declarative-dev qt6-declarative-private-dev \
-            qt6-wayland-dev qt6-wayland-private-dev qt6-l10n-tools qt6-shadertools-dev \
+            qt6-wayland-dev qt6-l10n-tools qt6-shadertools-dev \
             libavcodec-dev libavformat-dev libavfilter-dev libavutil-dev libswresample-dev libswscale-dev \
             libssl-dev libbrotli-dev zlib1g-dev liblzma-dev libminizip-dev libbz2-dev \
             libopenal-dev libopus-dev libvpx-dev libdav1d-dev libopenh264-dev \
@@ -492,7 +523,7 @@ jobs:
             libxkbcommon-dev libx11-dev libxext-dev libxfixes-dev libxtst-dev libxrandr-dev libxrender-dev libxdamage-dev \
             libxcomposite-dev libxv-dev libgles-dev libgl-dev libegl-dev \
             libprotobuf-dev protobuf-compiler libwebp-dev liblcms2-dev libexif-dev
-          for pkg in libkf6coreaddons-dev qt6-shader-baker gir1.2-glib-2.0-dev libgirepository1.0-dev; do
+          for pkg in qt6-wayland qt6-wayland-private-dev libkf6coreaddons-dev qt6-shader-baker gir1.2-glib-2.0-dev libgirepository1.0-dev; do
             apt-get install -y --no-install-recommends "$pkg" || true
           done
 
