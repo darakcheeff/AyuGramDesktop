@@ -6,10 +6,12 @@
 // Copyright @Radolyn, 2026
 #pragma once
 
+#ifndef Q_MOC_RUN
 #include "ayu/data/entities.h"
 #include "core/application.h"
 #include "data/data_session.h"
 #include "history/history_item_components.h"
+#endif
 
 #include <QString>
 #include <QtNetwork/QNetworkReply>

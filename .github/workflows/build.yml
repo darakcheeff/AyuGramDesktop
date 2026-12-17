@@ -621,6 +621,12 @@ jobs:
               with open(wv_gtk, "r") as f:
                   t = f.read()
               t = t.replace("QByteArray(stream->mime())", "QByteArray::fromStdString(stream->mime())")
+              if "#include <format>" in t and "FMT_HEADER_ONLY" not in t:
+                  t = t.replace(
+                      "#include <format>",
+                      "#if __has_include(<format>)\n#include <format>\n#else\n#define FMT_HEADER_ONLY\n#include <fmt/format.h>\nnamespace std {\nusing fmt::format;\nusing fmt::vformat;\nusing fmt::make_format_args;\n}\n#endif",
+                      1,
+                  )
               with open(wv_gtk, "w") as f:
                   f.write(t)
 

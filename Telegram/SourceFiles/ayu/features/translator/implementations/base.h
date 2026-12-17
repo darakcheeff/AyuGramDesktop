@@ -6,7 +6,9 @@
 // Copyright @Radolyn, 2026
 #pragma once
 
+#ifndef Q_MOC_RUN
 #include "apiwrap.h"
+#endif
 
 #include <functional>
 #include <QtCore/QObject>
