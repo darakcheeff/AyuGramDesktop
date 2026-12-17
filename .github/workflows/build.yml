@@ -598,6 +598,24 @@ jobs:
           with open(p, "w") as f:
               f.write(text)
 
+          sa = "Telegram/lib_ui/ui/widgets/scroll_area.cpp"
+          if os.path.exists(sa):
+              with open(sa, "r") as f:
+                  sa_text = f.read()
+              qanim_inc = "#include <private/qabstractanimation_p.h>"
+              if qanim_inc in sa_text and "QT_VERSION_CHECK(6, 5, 0)" not in sa_text:
+                  sa_text = sa_text.replace(
+                      qanim_inc,
+                      "#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0) && !defined(emit)\n#define emit Q_EMIT\n"
+                      + qanim_inc
+                      + "\n#undef emit\n#else\n"
+                      + qanim_inc
+                      + "\n#endif",
+                      1,
+                  )
+                  with open(sa, "w") as f:
+                      f.write(sa_text)
+
           sr = "Telegram/lib_base/base/platform/linux/base_screen_reader_state_linux.cpp"
           if os.path.exists(sr):
               with open(sr, "r") as f:
