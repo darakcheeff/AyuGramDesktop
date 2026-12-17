@@ -24,14 +24,22 @@
 namespace AyuInfra {
 
 void initLang() {
-	QString id = Lang::GetInstance().id();
-	QString baseId = Lang::GetInstance().baseId();
-	if (id.isEmpty()) {
-		LOG(("Language is not loaded"));
-		return;
-	}
 	AyuLanguage::init();
-	AyuLanguage::currentInstance()->fetchLanguage(id, baseId);
+	const auto id = Lang::GetInstance().id();
+	const auto baseId = Lang::GetInstance().baseId();
+	if (!id.isEmpty() || !baseId.isEmpty()) {
+		AyuLanguage::currentInstance()->fetchLanguage(id, baseId);
+	} else {
+		LOG(("Language is not loaded yet, waiting for idChanges"));
+	}
+	static rpl::lifetime langLifetime;
+	langLifetime = Lang::GetInstance().idChanges(
+	) | rpl::on_next([](const QString &newId) {
+		const auto newBaseId = Lang::GetInstance().baseId();
+		if (!newId.isEmpty() || !newBaseId.isEmpty()) {
+			AyuLanguage::currentInstance()->fetchLanguage(newId, newBaseId);
+		}
+	});
 }
 
 void initUiSettings() {

@@ -261,11 +261,10 @@ void CloudManager::setSuggestedLanguage(const QString &langCode) {
 		_languageWasSuggested = true;
 		_firstLanguageSuggestion.fire({});
 
-		if (Core::App().offerLegacyLangPackSwitch()
-			&& _langpack.id().isEmpty()
+		if (_langpack.id().isEmpty()
+			&& !_langpack.isCustom()
 			&& !_suggestedLanguage.isEmpty()) {
-			_offerSwitchToId = _suggestedLanguage;
-			offerSwitchLangPack();
+			requestLanguageAndSwitch(_suggestedLanguage, false, true);
 		}
 	}
 }
@@ -416,11 +415,14 @@ void CloudManager::switchWithWarning(const QString &id) {
 
 void CloudManager::requestLanguageAndSwitch(
 		const QString &id,
-		bool warning) {
+		bool warning,
+		bool silent) {
 	Expects(!id.isEmpty());
 
 	if (LanguageIdOrDefault(_langpack.id()) == id) {
-		Ui::show(Ui::MakeInformBox(tr::lng_language_already()));
+		if (!silent) {
+			Ui::show(Ui::MakeInformBox(tr::lng_language_already()));
+		}
 		return;
 	} else if (id == u"#custom"_q) {
 		performSwitchToCustom();
@@ -429,6 +431,7 @@ void CloudManager::requestLanguageAndSwitch(
 
 	_switchingToLanguageId = id;
 	_switchingToLanguageWarning = warning;
+	_switchingToLanguageSilent = silent;
 	sendSwitchingToLanguageRequest();
 }
 
@@ -464,7 +467,8 @@ void CloudManager::sendSwitchingToLanguageRequest() {
 		});
 	}).fail([=](const MTP::Error &error) {
 		_switchingToLanguageRequest = 0;
-		if (error.type() == "LANG_CODE_NOT_SUPPORTED") {
+		if (error.type() == "LANG_CODE_NOT_SUPPORTED"
+			&& !_switchingToLanguageSilent) {
 			Ui::show(Ui::MakeInformBox(tr::lng_language_not_found()));
 		}
 	}).send();

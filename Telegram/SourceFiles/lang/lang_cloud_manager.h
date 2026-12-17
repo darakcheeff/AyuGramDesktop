@@ -68,7 +68,7 @@ private:
 	bool showOfferSwitchBox();
 	Language findOfferedLanguage() const;
 
-	void requestLanguageAndSwitch(const QString &id, bool warning);
+	void requestLanguageAndSwitch(const QString &id, bool warning, bool silent = false);
 	void applyLangPackData(Pack pack, const MTPDlangPackDifference &data);
 	void switchLangPackId(const Language &data);
 	void changeIdAndReInitConnection(const Language &data);
@@ -93,6 +93,7 @@ private:
 	mtpRequestId _switchingToLanguageRequest = 0;
 	QString _switchingToLanguageId;
 	bool _switchingToLanguageWarning = false;
+	bool _switchingToLanguageSilent = false;
 
 	mtpRequestId _getKeysForSwitchRequestId = 0;
 

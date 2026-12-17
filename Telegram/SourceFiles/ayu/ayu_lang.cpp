@@ -103,8 +103,20 @@ void AyuLanguage::saveCachedLanguage(const QByteArray &json, const QString &lang
 }
 
 void AyuLanguage::fetchLanguage(const QString &id, const QString &baseId) {
+	if (!id.isEmpty()) {
+		needFallback = false;
+	}
 	auto finalLangPackId = langMapping.contains(id) ? langMapping[id] : id;
 	_currentLangId = finalLangPackId.isEmpty() ? baseId : finalLangPackId;
+	if (_currentLangId.isEmpty()) {
+		return;
+	}
+	if (_chkReply) {
+		_chkReply->disconnect();
+		_chkReply->deleteLater();
+		_chkReply = nullptr;
+	}
+	loadCachedLanguage();
 
 	if (Core::App().settings().proxy().isEnabled()) {
 		const auto proxy = Core::App().settings().proxy().selected();
