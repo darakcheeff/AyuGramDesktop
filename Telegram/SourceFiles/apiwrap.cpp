@@ -1975,7 +1975,7 @@ void ApiWrap::joinChannel(not_null<ChannelData*> channel) {
 			} else if (type == u"INVITE_REQUEST_SENT"_q) {
 				if (show) {
 					Ayu::PendingFolders::PromptOnJoinRequest(
-						&_session,
+						_session,
 						show,
 						channel->id,
 						QString(),
