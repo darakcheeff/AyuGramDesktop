@@ -37,4 +37,10 @@ void AddDownloadFilesAction(
 	const std::vector<not_null<HistoryItem*>> &items,
 	not_null<HistoryInner*> list);
 
+void AddDownloadFilesAction(
+	not_null<Ui::PopupMenu*> menu,
+	not_null<Window::SessionController*> window,
+	const std::vector<not_null<HistoryItem*>> &items,
+	Fn<void()> callback);
+
 } // namespace Menu

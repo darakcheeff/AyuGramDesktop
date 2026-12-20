@@ -534,6 +534,23 @@ void DownloadManagerMtproto::applyBoostSettings() {
 	checkSendNext();
 }
 
+int DownloadManagerMtproto::restartAllSessions() {
+	auto targets = std::vector<std::pair<MTP::DcId, int>>();
+	for (auto &[dcId, dc] : _balanceData) {
+		dc.floodWaitUntil = 0;
+		for (auto i = 0; i < int(dc.sessions.size()); ++i) {
+			if (dc.sessions[i].requested > 0) {
+				targets.emplace_back(dcId, i);
+			}
+		}
+	}
+	for (const auto &[dcId, index] : targets) {
+		restartSession(dcId, index);
+	}
+	checkSendNext();
+	return int(targets.size());
+}
+
 void DownloadManagerMtproto::killSessionsSchedule(MTP::DcId dcId) {
 	if (!_killSessionsWhen.contains(dcId)) {
 		_killSessionsWhen.emplace(dcId, crl::now() + kKillSessionTimeout);

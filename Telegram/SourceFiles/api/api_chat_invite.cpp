@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_chat_invite.h"
 
+#include "ayu/features/pending_folders/pending_folders.h"
+
 #include "apiwrap.h"
 #include "api/api_credits.h"
 #include "boxes/premium_limits_box.h"
@@ -116,6 +118,7 @@ void SubmitChatInvite(
 		base::weak_ptr<Window::SessionController> weak,
 		not_null<Main::Session*> session,
 		const QString &hash,
+		const QString &title,
 		bool isGroup) {
 	session->api().request(MTPmessages_ImportChatInvite(
 		MTP_string(hash)
@@ -178,12 +181,18 @@ void SubmitChatInvite(
 		}
 
 		strongController->hideLayer();
+		if (type == u"INVITE_REQUEST_SENT"_q) {
+			Ayu::PendingFolders::PromptOnJoinRequest(
+				session,
+				strongController->uiShow(),
+				PeerId(0),
+				hash,
+				title,
+				isGroup);
+			return;
+		}
 		strongController->showToast([&] {
-			if (type == u"INVITE_REQUEST_SENT"_q) {
-				return isGroup
-					? tr::lng_group_request_sent(tr::now)
-					: tr::lng_group_request_sent_channel(tr::now);
-			} else if (type == u"USERS_TOO_MUCH"_q) {
+			if (type == u"USERS_TOO_MUCH"_q) {
 				return tr::lng_group_invite_no_room(tr::now);
 			} else {
 				return tr::lng_group_invite_bad_link(tr::now);
@@ -711,7 +720,7 @@ void CheckChatInvite(
 					session,
 					&data,
 					invitePeekChannel,
-					[=] { SubmitChatInvite(weak, session, hash, isGroup); }));
+					[=, title = qs(data.vtitle())] { SubmitChatInvite(weak, session, hash, title, isGroup); }));
 			if (invitePeekChannel) {
 				box->boxClosing(
 				) | rpl::filter([=] {

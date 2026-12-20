@@ -43,6 +43,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/stories/media_stories_stealth.h"
 #include "window/window_session_controller.h"
 #include "window/window_peer_menu.h"
+#include "menu/menu_item_download_files.h"
 #include "lang/lang_numbers_animation.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
@@ -1364,6 +1365,22 @@ void ListWidget::showContextMenu(
 					forwardSelected();
 				}),
 				&st::menuIconForward);
+		}
+		if (!_controller->isDownloads()) {
+			const auto session = &_controller->session();
+			auto selectedItems = std::vector<not_null<HistoryItem*>>();
+			for (const auto &msgId : collectSelectedIds()) {
+				if (const auto selectedItem = session->data().message(msgId)) {
+					selectedItems.push_back(selectedItem);
+				}
+			}
+			if (!selectedItems.empty()) {
+				Menu::AddDownloadFilesAction(
+					_contextMenu.get(),
+					_controller->parentController(),
+					selectedItems,
+					crl::guard(this, [this] { clearSelected(); }));
+			}
 		}
 		if (canDeleteAll()) {
 			_contextMenu->addAction(

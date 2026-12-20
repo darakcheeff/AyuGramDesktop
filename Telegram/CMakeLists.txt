@@ -259,6 +259,8 @@ set(ayugram_files
         ayu/utils/smart_search.h
         ayu/features/cloud_sync/cloud_folders_sync.cpp
         ayu/features/cloud_sync/cloud_folders_sync.h
+        ayu/features/pending_folders/pending_folders.cpp
+        ayu/features/pending_folders/pending_folders.h
 
         info/profile/info_profile_music_button.cpp
         info/profile/info_profile_music_button.h

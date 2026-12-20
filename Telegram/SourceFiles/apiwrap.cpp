@@ -107,6 +107,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/pending_folders/pending_folders.h"
 #include "ayu/ayu_worker.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "ayu/features/forward/ayu_forward.h"
@@ -1971,13 +1972,19 @@ void ApiWrap::joinChannel(not_null<ChannelData*> channel) {
 				channel->privateErrorReceived();
 			} else if (type == u"CHANNELS_TOO_MUCH"_q) {
 				ShowChannelsLimitBox(channel);
+			} else if (type == u"INVITE_REQUEST_SENT"_q) {
+				if (show) {
+					Ayu::PendingFolders::PromptOnJoinRequest(
+						&_session,
+						show,
+						channel->id,
+						QString(),
+						channel->name(),
+						channel->isMegagroup());
+				}
 			} else {
 				const auto text = [&] {
-					if (type == u"INVITE_REQUEST_SENT"_q) {
-						return channel->isMegagroup()
-							? tr::lng_group_request_sent(tr::now)
-							: tr::lng_group_request_sent_channel(tr::now);
-					} else if (type == u"CHANNEL_PRIVATE"_q
+					if (type == u"CHANNEL_PRIVATE"_q
 						|| type == u"CHANNEL_PUBLIC_GROUP_NA"_q
 						|| type == u"USER_BANNED_IN_CHANNEL"_q) {
 						return channel->isMegagroup()

@@ -293,33 +293,49 @@ void AddAction(
 void AddDownloadFilesAction(
 		not_null<Ui::PopupMenu*> menu,
 		not_null<Window::SessionController*> window,
+		const std::vector<not_null<HistoryItem*>> &items,
+		Fn<void()> callback) {
+	if (items.empty()) {
+		return;
+	}
+	auto docs = Documents();
+	auto photos = Photos();
+	for (const auto &item : items) {
+		Added(item, docs, photos);
+	}
+	if (docs.empty() && photos.empty()) {
+		return;
+	}
+	std::sort(docs.begin(), docs.end(), [](const auto &a, const auto &b) {
+		return a.second < b.second;
+	});
+	std::sort(photos.begin(), photos.end(), [](const auto &a, const auto &b) {
+		return a.second < b.second;
+	});
+	AddAction(menu, window, std::move(docs), std::move(photos), std::move(callback));
+}
+
+void AddDownloadFilesAction(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<Window::SessionController*> window,
 		const std::vector<HistoryView::SelectedItem> &selectedItems,
 		not_null<HistoryView::ListWidget*> list) {
 	if (selectedItems.empty()) {
 		return;
 	}
-	auto docs = Documents();
-	auto photos = Photos();
+	auto items = std::vector<not_null<HistoryItem*>>();
+	items.reserve(selectedItems.size());
 	for (const auto &selectedItem : selectedItems) {
-		const auto &id = selectedItem.msgId;
-		const auto item = window->session().data().message(id);
-
-		if (!Added(item, docs, photos)) {
-			return;
+		if (const auto item = window->session().data().message(selectedItem.msgId)) {
+			items.push_back(item);
 		}
 	}
-       std::sort(docs.begin(), docs.end(), [](const auto &a, const auto &b) {
-               return a.second < b.second;
-       });
-       std::sort(photos.begin(), photos.end(), [](const auto &a, const auto &b) {
-               return a.second < b.second;
-       });
 	const auto done = [weak = base::make_weak(list)] {
 		if (const auto strong = weak.get()) {
 			strong->cancelSelection();
 		}
 	};
-	AddAction(menu, window, std::move(docs), std::move(photos), done);
+	AddDownloadFilesAction(menu, window, items, done);
 }
 
 void AddDownloadFilesAction(
@@ -327,28 +343,12 @@ void AddDownloadFilesAction(
 		not_null<Window::SessionController*> window,
 		const std::vector<not_null<HistoryItem*>> &items,
 		not_null<HistoryInner*> list) {
-	if (items.empty()) {
-		return;
-	}
-	auto docs = Documents();
-	auto photos = Photos();
-	for (const auto &item : items) {
-		if (!Added(item, docs, photos)) {
-			return;
-		}
-	}
-       std::sort(docs.begin(), docs.end(), [](const auto &a, const auto &b) {
-               return a.second < b.second;
-       });
-       std::sort(photos.begin(), photos.end(), [](const auto &a, const auto &b) {
-               return a.second < b.second;
-       });
 	const auto done = [weak = base::make_weak(list)] {
 		if (const auto strong = weak.get()) {
 			strong->clearSelected();
 		}
 	};
-	AddAction(menu, window, std::move(docs), std::move(photos), done);
+	AddDownloadFilesAction(menu, window, items, done);
 }
 
 } // namespace Menu

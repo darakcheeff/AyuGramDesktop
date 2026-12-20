@@ -537,6 +537,39 @@ void DownloadManager::clearIfFinished() {
 	}
 }
 
+void DownloadManager::clearLoaded() {
+	auto sessions = base::flat_set<not_null<Main::Session*>>();
+	for (auto &[session, data] : _sessions) {
+		if (!data.downloaded.empty()) {
+			sessions.emplace(session);
+		}
+		for (auto i = int(data.downloading.size()); i > 0; --i) {
+			const auto it = data.downloading.begin() + (i - 1);
+			if (it->done) {
+				remove(data, it);
+			}
+		}
+		for (auto &id : base::take(data.downloaded)) {
+			const auto object = id.object.get();
+			const auto document = object ? object->document : nullptr;
+			if (document) {
+				_generatedDocuments.remove(document);
+			}
+			if (const auto item = object ? object->item.get() : nullptr) {
+				_loaded.remove(item);
+				_generated.remove(item);
+				_loadedRemoved.fire_copy(item);
+			}
+		}
+	}
+	if (_loadingDone.empty() && _clearLoadingTimer.isActive()) {
+		_clearLoadingTimer.cancel();
+	}
+	for (const auto &session : sessions) {
+		writePostponed(session);
+	}
+}
+
 void DownloadManager::deleteFiles(const std::vector<GlobalMsgId> &ids) {
 	auto descriptor = DeleteFilesDescriptor();
 	for (const auto &id : ids) {

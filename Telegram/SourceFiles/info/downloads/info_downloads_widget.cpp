@@ -17,6 +17,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "data/data_download_manager.h"
 #include "data/data_user.h"
+#include "main/main_session.h"
+#include "storage/download_manager_mtproto.h"
+#include "window/window_session_controller.h"
 #include "core/application.h"
 #include "lang/lang_keys.h"
 #include "styles/style_layers.h"
@@ -105,6 +108,23 @@ void Widget::selectionAction(SelectionAction action) {
 
 void Widget::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 	const auto window = controller()->parentController();
+	const auto restartSessions = [=] {
+		const auto restarted = controller()->session().downloader().restartAllSessions();
+		window->showToast(restarted > 0
+			? QString::fromUtf8("Перезапущено сессий загрузок: %1").arg(restarted)
+			: QString::fromUtf8("Нет активных сессий загрузок"));
+	};
+	addAction(
+		QString::fromUtf8("Перезапустить сессии загрузок"),
+		restartSessions,
+		&st::menuIconRestore);
+	const auto clearLoaded = [=] {
+		Core::App().downloadManager().clearLoaded();
+	};
+	addAction(
+		QString::fromUtf8("Удалить скачанные из списка"),
+		clearLoaded,
+		&st::menuIconClear);
 	const auto deleteAll = [=] {
 		auto &manager = Core::App().downloadManager();
 		const auto phrase = tr::lng_downloads_delete_sure_all(tr::now);
