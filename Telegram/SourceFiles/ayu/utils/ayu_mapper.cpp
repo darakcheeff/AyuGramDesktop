@@ -154,6 +154,7 @@ MTPMessage toMTPMessage(const AyuMessageBase &m) {
 		MTPMessageReplyHeader(),
 		MTP_int(m.date),
 		MTP_string(QString::fromStdString(m.text)),
+		MTPVector<MTPTranscriptionTimestamp>(),
 		MTPMessageMedia(),
 		MTPReplyMarkup(),
 		deserializeTextWithEntities(m.textEntities),

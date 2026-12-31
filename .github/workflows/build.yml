@@ -427,95 +427,8 @@ jobs:
           endif()
           OPENAL_EOF
 
-          cat << 'ACC_H_EOF' > Telegram/lib_ui/ui/accessible/ui_accessible_widget.h
-          // This file is part of Desktop App Toolkit,
-          // a set of libraries for developing nice desktop applications.
-          //
-          // For license and copyright information please follow this link:
-          // https://github.com/desktop-app/legal/blob/master/LEGAL
-          //
-          #pragma once
-
-          #include <QAccessibleWidget>
-
-          namespace Ui {
-          class RpWidget;
-          } // namespace Ui
-
-          namespace Ui::Accessible {
-
-          class Widget
-          	: public QAccessibleWidget
-          #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
-          	, public QAccessibleSelectionInterface
-          #endif
-          #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-          	, public QAccessibleAttributesInterface
-          #endif
-          {
-          public:
-          	explicit Widget(not_null<RpWidget*> widget);
-
-          	[[nodiscard]] not_null<RpWidget*> rp() const;
-
-          	// Interface cast.
-          	void *interface_cast(QAccessible::InterfaceType type) override;
-
-          	// Identity.
-          	QAccessible::Role role() const override;
-          	QAccessible::State state() const override;
-
-          	// Content.
-          	QString text(QAccessible::Text t) const override;
-
-          	// Children.
-          	int childCount() const override;
-          	QAccessibleInterface* child(int index) const override;
-          	int indexOfChild(const QAccessibleInterface* child) const override;
-          	QAccessibleInterface* childAt(int x, int y) const override;
-          	QAccessibleInterface* focusChild() const override;
-
-          	// Navigation.
-          	QAccessibleInterface* parent() const override;
-
-          	// Actions.
-          	QStringList actionNames() const override;
-          	void doAction(const QString &actionName) override;
-
-          #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
-          #define AYU_QT65_OVERRIDE override
-          #else
-          #define AYU_QT65_OVERRIDE
-          #endif
-          	// Selection. Exposed (via interface_cast) only for a List container, so UI
-          	// Automation drives SelectionItem.Select() through pressAction() (a list
-          	// item only implements pressAction, not toggleAction) and resolves the
-          	// selected item from state().selected.
-          	int selectedItemCount() const AYU_QT65_OVERRIDE;
-          	QList<QAccessibleInterface*> selectedItems() const AYU_QT65_OVERRIDE;
-          	QAccessibleInterface *selectedItem(int selectionIndex) const AYU_QT65_OVERRIDE;
-          	bool isSelected(QAccessibleInterface *childItem) const AYU_QT65_OVERRIDE;
-          	bool select(QAccessibleInterface *childItem) AYU_QT65_OVERRIDE;
-          	bool unselect(QAccessibleInterface *childItem) AYU_QT65_OVERRIDE;
-          	bool selectAll() AYU_QT65_OVERRIDE;
-          	bool clear() AYU_QT65_OVERRIDE;
-          #undef AYU_QT65_OVERRIDE
-
-          #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-          	// Attributes. Exposed (via interface_cast) only when the widget reports an
-          	// accessibilityOrientation(), so UI Automation can announce a horizontal or
-          	// vertical orientation.
-          	QList<QAccessible::Attribute> attributeKeys() const override;
-          	QVariant attributeValue(QAccessible::Attribute key) const override;
-          #endif
-
-          };
-
-          } // namespace Ui::Accessible
-          ACC_H_EOF
-
           python3 - << 'PY_EOF'
-          import os
+          import os, re
 
           def wrap_block(src, start_marker, end_marker, guard):
               s = src.find(start_marker)
@@ -526,6 +439,47 @@ jobs:
                   return src
               e += len(end_marker)
               return src[:s] + guard + "\n" + src[s:e] + "\n#endif" + src[e:]
+
+          h = "Telegram/lib_ui/ui/accessible/ui_accessible_widget.h"
+          if os.path.exists(h):
+              with open(h, "r") as f:
+                  ht = f.read()
+              if "QT_VERSION_CHECK(6, 5, 0)" not in ht:
+                  ht = ht.replace(
+                      ", public QAccessibleSelectionInterface",
+                      "\n#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)\n\t, public QAccessibleSelectionInterface\n#endif",
+                  )
+                  ht = ht.replace(
+                      ", public QAccessibleAttributesInterface",
+                      "\n#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)\n\t, public QAccessibleAttributesInterface\n#endif",
+                  )
+                  for sig in [
+                      "int selectedItemCount() const override;",
+                      "QList<QAccessibleInterface*> selectedItems() const override;",
+                      "QAccessibleInterface *selectedItem(int selectionIndex) const override;",
+                      "bool isSelected(QAccessibleInterface *childItem) const override;",
+                      "bool select(QAccessibleInterface *childItem) override;",
+                      "bool unselect(QAccessibleInterface *childItem) override;",
+                      "bool selectAll() override;",
+                      "bool clear() override;",
+                  ]:
+                      ht = ht.replace(sig, sig.replace(" override;", " AYU_QT65_OVERRIDE;"))
+                  ht = ht.replace(
+                      "int selectedItemCount() const AYU_QT65_OVERRIDE;",
+                      "#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)\n#define AYU_QT65_OVERRIDE override\n#else\n#define AYU_QT65_OVERRIDE\n#endif\n\tint selectedItemCount() const AYU_QT65_OVERRIDE;",
+                  )
+                  ht = ht.replace(
+                      "bool clear() AYU_QT65_OVERRIDE;",
+                      "bool clear() AYU_QT65_OVERRIDE;\n#undef AYU_QT65_OVERRIDE",
+                  )
+                  ht = wrap_block(
+                      ht,
+                      "\tQList<QAccessible::Attribute> attributeKeys() const override;",
+                      "\tQVariant attributeValue(QAccessible::Attribute key) const override;",
+                      "#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)",
+                  )
+                  with open(h, "w") as f:
+                      f.write(ht)
 
           p = "Telegram/lib_ui/ui/accessible/ui_accessible_widget.cpp"
           with open(p, "r") as f:
@@ -763,6 +717,17 @@ jobs:
             cmake --build build -j$(nproc)
             cmake --install build
             cd /tmp/deps-build && rm -rf tde2e
+          fi
+
+          if ! pkg-config --atleast-version=1.5 opus && [ ! -f "$DEPS/lib/pkgconfig/opus.pc" ] && [ ! -f "$DEPS/lib64/pkgconfig/opus.pc" ]; then
+            echo "=== Building static opus 1.5.2 for ${DISTRO} tg_owt ==="
+            cd /tmp/deps-build
+            git clone -b v1.5.2 --depth=1 https://github.com/xiph/opus.git opus
+            cd opus
+            cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DOPUS_BUILD_PROGRAMS=OFF -DOPUS_BUILD_TESTING=OFF
+            cmake --build build -j$(nproc)
+            cmake --install build
+            cd /tmp/deps-build && rm -rf opus
           fi
 
           if [ ! -f "$DEPS/.tg_owt_6ead2b16" ] || ([ ! -d "$DEPS/lib/cmake/tg_owt" ] && [ ! -d "$DEPS/lib64/cmake/tg_owt" ]); then
