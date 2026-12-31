@@ -7,26 +7,27 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "main/main_account.h"
 
+#include "api/api_updates.h"
 #include "base/platform/base_platform_info.h"
 #include "core/application.h"
-#include "storage/storage_account.h"
-#include "storage/storage_domain.h" // Storage::StartResult.
-#include "storage/serialize_common.h"
-#include "storage/serialize_peer.h"
-#include "storage/localstorage.h"
-#include "data/data_session.h"
-#include "data/data_user.h"
 #include "data/data_changes.h"
-#include "window/window_controller.h"
+#include "data/data_session.h"
+#include "main/main_app_config.h"
+#include "main/main_domain.h"
+#include "main/main_session.h"
+#include "main/main_session_settings.h"
+#include "mainwidget.h"
 #include "media/audio/media_audio.h"
 #include "mtproto/mtproto_config.h"
-#include "mainwidget.h"
-#include "api/api_updates.h"
+#include "storage/localstorage.h"
+#include "storage/serialize_common.h"
+#include "storage/serialize_peer.h"
+#include "storage/storage_account.h"
+#include "storage/storage_domain.h" // Storage::StartResult.
+#include "test/test_session_end.h"
+#include "tgw/tgw_storage.h"
 #include "ui/ui_utility.h"
-#include "main/main_app_config.h"
-#include "main/main_session.h"
-#include "main/main_domain.h"
-#include "main/main_session_settings.h"
+#include "window/window_controller.h"
 
 namespace Main {
 namespace {
@@ -52,10 +53,6 @@ Account::Account(not_null<Domain*> domain, const QString &dataName, int index)
 }
 
 Account::~Account() {
-	if (const auto session = maybeSession()) {
-		session->saveSettingsNowIfNeeded();
-		_local->writeSearchSuggestionsIfNeeded();
-	}
 	destroySession(DestroyReason::Quitting);
 }
 
@@ -63,7 +60,7 @@ Storage::Domain &Account::domainLocal() const {
 	return _domain->local();
 }
 
-[[nodiscard]] Storage::StartResult Account::legacyStart(
+Storage::StartResult Account::legacyStart(
 		const QByteArray &passcode) {
 	Expects(!_appConfig);
 
@@ -84,6 +81,9 @@ void Account::start(std::unique_ptr<MTP::Config> config) {
 	_appConfig->start();
 	watchProxyChanges();
 	watchSessionChanges();
+	Test::PublishSessionEnder([](Account &account) {
+		account.destroySession(DestroyReason::Quitting);
+	});
 }
 
 void Account::prepareToStartAdded(
@@ -97,7 +97,8 @@ void Account::watchProxyChanges() {
 	Core::App().proxyChanges(
 	) | rpl::on_next([=](const ProxyChange &change) {
 		const auto key = [&](const MTP::ProxyData &proxy) {
-			return (proxy.type == MTP::ProxyData::Type::Mtproto)
+			return (proxy.type == MTP::ProxyData::Type::Mtproto
+				|| proxy.type == MTP::ProxyData::Type::Web)
 				? std::make_pair(proxy.host, proxy.port)
 				: std::make_pair(QString(), uint32(0));
 		};
@@ -201,6 +202,12 @@ void Account::createSession(
 }
 
 void Account::destroySession(DestroyReason reason) {
+	if (reason == DestroyReason::Quitting) {
+		if (const auto session = maybeSession()) {
+			session->saveSettingsNowIfNeeded();
+			_local->writeSearchSuggestionsIfNeeded();
+		}
+	}
 	_storedSessionSettings.reset();
 	_sessionUserId = 0;
 	_sessionUserSerialized = {};
@@ -208,12 +215,21 @@ void Account::destroySession(DestroyReason reason) {
 		return;
 	}
 
+	// Assigning _sessionValue fires sessionChanges() synchronously, and a
+	// listener may enter a nested event dispatch that drains crl::on_main.
+	// Nothing may delete this Account while we're still on the stack.
+	_destroyingSession = true;
 	_sessionValue = nullptr;
 
 	if (reason == DestroyReason::LoggedOut) {
 		_session->finishLogout();
 	}
 	_session = nullptr;
+	_destroyingSession = false;
+}
+
+bool Account::destroyingSession() const {
+	return _destroyingSession;
 }
 
 bool Account::sessionExists() const {
@@ -536,8 +552,8 @@ bool Account::loggingOut() const {
 
 void Account::forcedLogOut() {
 	if (sessionExists()) {
-		resetAuthorizationKeys();
 		loggedOut();
+		resetAuthorizationKeys();
 	}
 }
 
@@ -545,6 +561,7 @@ void Account::loggedOut() {
 	_loggingOut = false;
 	Media::Player::mixer()->stopAndClear();
 	destroySession(DestroyReason::LoggedOut);
+	Tgw::EraseStorage(this);
 	local().reset();
 	cSetOtherOnline(0);
 }
@@ -578,8 +595,11 @@ void Account::destroyMtpKeys(MTP::AuthKeysList &&keys) {
 	) | rpl::on_next([=] {
 		LOG(("MTP Info: all keys scheduled for destroy are destroyed."));
 		crl::on_main(this, [=] {
-			_mtpForKeysDestroy = nullptr;
-			local().writeMtpData();
+			if (_mtpForKeysDestroy
+				&& _mtpForKeysDestroy->getKeysForWrite().empty()) {
+				_mtpForKeysDestroy = nullptr;
+				local().writeMtpData();
+			}
 		});
 	}, _mtpForKeysDestroy->lifetime());
 }

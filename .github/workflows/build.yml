@@ -120,7 +120,7 @@ jobs:
           } // namespace Platform::Language
           SPELL_EOF
 
-          sed -i 's/PROPERTIES FOLDER "(external)"/PROPERTIES FOLDER "(external)" UNITY_BUILD OFF/' cmake/external/cmark_gfm/CMakeLists.txt
+          if [ -f cmake/external/cmark_gfm/CMakeLists.txt ]; then sed -i 's/PROPERTIES FOLDER "(external)"/PROPERTIES FOLDER "(external)" UNITY_BUILD OFF/' cmake/external/cmark_gfm/CMakeLists.txt; fi
 
           cat << 'BOOST_EOF' > cmake/external/boost/CMakeLists.txt
           add_library(external_boost_regex INTERFACE IMPORTED GLOBAL)
@@ -436,7 +436,7 @@ jobs:
           } // namespace Platform::Language
           SPELL_EOF
 
-          sed -i 's/PROPERTIES FOLDER "(external)"/PROPERTIES FOLDER "(external)" UNITY_BUILD OFF/' cmake/external/cmark_gfm/CMakeLists.txt
+          if [ -f cmake/external/cmark_gfm/CMakeLists.txt ]; then sed -i 's/PROPERTIES FOLDER "(external)"/PROPERTIES FOLDER "(external)" UNITY_BUILD OFF/' cmake/external/cmark_gfm/CMakeLists.txt; fi
 
           cat << 'OPENAL_EOF' > cmake/external/openal/CMakeLists.txt
           add_library(external_openal INTERFACE IMPORTED GLOBAL)

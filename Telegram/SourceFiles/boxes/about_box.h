@@ -11,12 +11,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Window {
 class SessionController;
-}
+} // namespace Window
 
-void AboutBox(not_null<Ui::GenericBox*> box, Window::SessionController* controller);
+void AboutBox(
+	not_null<Ui::GenericBox*> box,
+	Window::SessionController *controller);
 void ArchiveHintBox(
 	not_null<Ui::GenericBox*> box,
 	bool unarchiveOnNewMessage,
 	Fn<void()> onUnarchive);
 
-QString currentVersionText();
+QString telegramFaqLink();
+// The full form ends with the canary commit hash, the short one is for
+// the main menu where the line has to stay narrow.
+QString currentVersionText(bool withArchitecture = true);
+QString currentVersionShortText();

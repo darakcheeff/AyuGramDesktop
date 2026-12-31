@@ -8,8 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_layout.h"
 
 #include "base/options.h"
-#include "base/unixtime.h"
 #include "core/ui_integration.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_channel.h"
 #include "data/data_drafts.h"
 #include "data/data_folder.h"
@@ -19,33 +19,31 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_thread.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "dialogs/dialogs_list.h"
-#include "dialogs/dialogs_three_state_icon.h"
-#include "dialogs/dialogs_quick_action.h"
 #include "dialogs/ui/dialogs_video_userpic.h"
+#include "dialogs/dialogs_list.h"
+#include "dialogs/dialogs_quick_action.h"
+#include "dialogs/dialogs_three_state_icon.h"
+#include "history/view/history_view_item_preview.h"
+#include "history/view/history_view_send_action.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
 #include "history/history_unread_things.h"
-#include "history/view/history_view_item_preview.h"
-#include "history/view/history_view_send_action.h"
 #include "lang/lang_keys.h"
-#include "lottie/lottie_icon.h"
 #include "main/main_session.h"
 #include "storage/localstorage.h"
 #include "support/support_helper.h"
-#include "ui/empty_userpic.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
-#include "ui/power_saving.h"
-#include "ui/text/format_values.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
+#include "ui/empty_userpic.h"
+#include "ui/painter.h"
+#include "ui/power_saving.h"
+#include "ui/rect.h"
 #include "ui/unread_badge.h"
 #include "ui/unread_badge_paint.h"
 #include "ui/unread_counter_format.h"
+
 #include "styles/style_dialogs.h"
 #include "styles/style_dialogs_layout.h"
 #include "styles/style_widgets.h"
@@ -347,7 +345,7 @@ int PaintWideCounter(
 }
 
 void PaintFolderEntryText(
-		Painter &p,
+		QPainter &p,
 		not_null<Data::Folder*> folder,
 		const PaintContext &context,
 		QRect rect) {
@@ -386,7 +384,7 @@ void PaintFolderEntryText(
 }
 
 void PaintCommunityEntryText(
-		Painter &p,
+		QPainter &p,
 		not_null<Data::CommunityInfo*> info,
 		const PaintContext &context,
 		QRect rect) {
@@ -416,6 +414,20 @@ void PaintCommunityEntryText(
 	});
 }
 
+[[nodiscard]] bool PreviewInCanonicalTopic(
+		not_null<const HistoryItem*> preview,
+		const HistoryItem *canonical,
+		bool forum) {
+	if (preview.get() == canonical) {
+		return true;
+	} else if (!canonical || preview->isFakeHistoryItem()) {
+		return false;
+	}
+	return forum
+		? (preview->topicRootId() == canonical->topicRootId())
+		: (preview->sublistPeerId() == canonical->sublistPeerId());
+}
+
 enum class Flag {
 	SavedMessages    = 0x008,
 	RepliesMessages  = 0x010,
@@ -442,7 +454,7 @@ void PaintDialogDate(
 
 template <typename PaintItemCallback>
 void PaintRow(
-		Painter &p,
+		QPainter &p,
 		not_null<const BasicRow*> row,
 		QRect geometry,
 		not_null<Entry*> entry,
@@ -479,19 +491,19 @@ void PaintRow(
 		: context.selected
 		? st::dialogsBgOver
 		: context.currentBg;
-	auto swipeTranslation = 0;
+	auto swipeTranslation = 0.;
+	auto swipeMirrored = false;
 	if (history
 		&& context.quickActionContext
 		&& !context.quickActionContext->ripple
 		&& (history->peer->id.value
 			== context.quickActionContext->data.msgBareId)) {
-		if (context.quickActionContext->data.translation != 0) {
-			swipeTranslation = context.quickActionContext->data.translation
-				* -2;
-		}
+		swipeTranslation = context.quickActionContext->data.exactTranslation
+			* -2;
+		swipeMirrored = !context.quickActionContext->data.inverted;
 	}
 	if (swipeTranslation) {
-		p.translate(-swipeTranslation, 0);
+		p.translate(swipeMirrored ? swipeTranslation : -swipeTranslation, 0);
 	}
 	p.fillRect(geometry, bg);
 	if (!(flags & Flag::TopicJumpRipple)) {
@@ -580,6 +592,10 @@ void PaintRow(
 
 	const auto promoted = (history && history->useTopPromotion())
 		&& !context.search;
+	const auto hintDateShown = !fakeRow
+		&& !promoted
+		&& history
+		&& history->topMessageHintDate();
 	const auto verifyInfo = (from
 		&& (!from->isSelf()
 			|| (!(flags & Flag::SavedMessages) && !(flags & Flag::MyNotes))))
@@ -711,7 +727,7 @@ void PaintRow(
 				availableWidth,
 				context.width,
 				color,
-				context.paused)) {
+				context.now)) {
 			auto &cache = thread->cloudDraftTextCache();
 			if (cache.isEmpty()) {
 				using namespace TextUtilities;
@@ -778,6 +794,10 @@ void PaintRow(
 			});
 		}
 	} else if (!item) {
+		if (hintDateShown) {
+			PaintDialogDate(p, entry, fakeRow, date, rectForName, context);
+		}
+
 		auto availableWidth = namewidth;
 		if (const auto used = PaintRightButton(p, context)) {
 			availableWidth -= used;
@@ -808,7 +828,8 @@ void PaintRow(
 				context.now)) {
 			if (context.insideCommunity && !entry->chatListMessageKnown()) {
 				p.setPen(color);
-				p.drawTextLeft(
+				Ui::DrawTextLeft(
+					p,
 					nameleft,
 					texttop,
 					context.width,
@@ -821,17 +842,22 @@ void PaintRow(
 		}
 
 		paintItemCallback(nameleft, namewidth);
-	} else if (entry->isPinnedDialog(context.filter)
-		&& (context.filter || !entry->fixedOnTopIndex())) {
-		auto &icon = ThreeStateIcon(
-			st::dialogsPinnedIcon,
-			context.active,
-			context.selected);
-		icon.paint(
-			p,
-			context.width - context.st->padding.right() - icon.width(),
-			texttop,
-			context.width);
+	} else {
+		if (hintDateShown) {
+			PaintDialogDate(p, entry, fakeRow, date, rectForName, context);
+		}
+		if (entry->isPinnedDialog(context.filter)
+			&& (context.filter || !entry->fixedOnTopIndex())) {
+			auto &icon = ThreeStateIcon(
+				st::dialogsPinnedIcon,
+				context.active,
+				context.selected);
+			icon.paint(
+				p,
+				context.width - context.st->padding.right() - icon.width(),
+				texttop,
+				context.width);
+		}
 	}
 	const auto sendStateIcon = [&]() -> const style::icon* {
 		if (!thread) {
@@ -851,7 +877,10 @@ void PaintRow(
 			}
 		} else if (item && !item->isEmpty() && item->needCheck()) {
 			if (!item->isSending() && !item->hasFailed()) {
-				if (item->unread(thread)) {
+				const auto unread = (history && !fakeRow)
+					? history->chatListPreviewMessageUnread(item)
+					: item->unread(thread);
+				if (unread) {
 					return &ThreeStateIcon(
 						st::dialogsSentIcon,
 						context.active,
@@ -916,6 +945,7 @@ void PaintRow(
 			.customEmojiRepaint = customEmojiRepaint,
 			.now = context.now,
 			.paused = context.paused,
+			.spam = (history && history->peer->isSpamMarked()),
 		});
 		rectForName.setWidth(rectForName.width() - badgeWidth);
 	};
@@ -946,7 +976,8 @@ void PaintRow(
 			: context.selected
 			? st::dialogsNameFgOver
 			: st::dialogsNameFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			rectForName.left(),
 			rectForName.top(),
 			context.width,
@@ -1034,17 +1065,16 @@ void PaintRow(
 		}
 	}
 	if (swipeTranslation) {
-		p.translate(swipeTranslation, 0);
-		const auto swipeActionRect = QRect(
-			rect::right(geometry) - swipeTranslation,
+		p.translate(swipeMirrored ? -swipeTranslation : swipeTranslation, 0);
+		const auto swipeActionRect = QRectF(
+			swipeMirrored
+				? geometry.x()
+				: (rect::right(geometry) - swipeTranslation),
 			geometry.y(),
 			swipeTranslation,
 			geometry.height());
-		p.setClipRegion(swipeActionRect);
-		const auto labelType = ResolveQuickDialogLabel(
-			history,
-			context.quickActionContext->action,
-			context.filter);
+		p.setClipRect(swipeActionRect);
+		const auto labelType = context.quickActionContext->label;
 		p.fillRect(swipeActionRect, ResolveQuickActionBg(labelType));
 		if (context.quickActionContext->data.reachRatio) {
 			p.setPen(Qt::NoPen);
@@ -1053,14 +1083,23 @@ void PaintRow(
 				* context.quickActionContext->data.reachRatio;
 			const auto offset = st::dialogsQuickActionSize
 				+ st::dialogsQuickActionSize / 2.;
-			p.drawEllipse(QPointF(geometry.width() - offset, offset), r, r);
+			p.drawEllipse(
+				QPointF(
+					swipeMirrored
+						? (geometry.x() + offset)
+						: (geometry.width() - offset),
+					offset),
+				r,
+				r);
 		}
 		const auto quickWidth = st::dialogsQuickActionSize * 3;
 		if (context.quickActionContext->icon) {
 			DrawQuickAction(
 				p,
 				QRect(
-					rect::right(geometry) - quickWidth,
+					swipeMirrored
+						? geometry.x()
+						: (rect::right(geometry) - quickWidth),
 					geometry.y(),
 					quickWidth,
 					geometry.height()),
@@ -1069,17 +1108,26 @@ void PaintRow(
 		}
 		p.setClipping(false);
 	}
-	if (const auto quick = context.quickActionContext;
-			quick && quick->ripple && quick->rippleFg) {
-		const auto labelType = ResolveQuickDialogLabel(
-			history,
-			context.quickActionContext->action,
-			context.filter);
-		const auto ripple = ResolveQuickActionBg(labelType);
+	const auto quick = context.quickActionContext;
+	if (quick && quick->staticFeedback && quick->icon) {
+		const auto size = st::dialogsQuickActionRippleSize;
+		const auto x = style::RightToLeft()
+			? 0
+			: geometry.width() - size;
+		const auto rect = QRect(x, 0, size, geometry.height());
+		p.fillRect(rect, ResolveQuickActionBg(quick->label));
+		DrawQuickAction(p, rect, quick->icon.get(), quick->label);
+	} else if (quick && quick->ripple && quick->rippleFg) {
+		const auto ripple = ResolveQuickActionBg(quick->label);
 		const auto size = st::dialogsQuickActionRippleSize;
 		const auto x = geometry.width() - size;
-		quick->ripple->paint(p, x, 0, size, &ripple->c);
-		quick->rippleFg->paint(p, x, 0, size, &st::premiumButtonFg->c);
+		quick->ripple->paint(p, x, 0, geometry.width(), &ripple->c);
+		quick->rippleFg->paint(
+			p,
+			x,
+			0,
+			geometry.width(),
+			&st::premiumButtonFg->c);
 		if (quick->ripple->empty()) {
 			quick->ripple.reset();
 		}
@@ -1137,7 +1185,7 @@ const style::VerifiedBadge &VerifiedStyle(const PaintContext &context) {
 }
 
 void RowPainter::Paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Row*> row,
 		VideoUserpic *videoUserpic,
 		const PaintContext &context) {
@@ -1146,9 +1194,15 @@ void RowPainter::Paint(
 	const auto thread = row->thread();
 	const auto sublist = row->sublist();
 	const auto peer = history ? history->peer.get() : nullptr;
-	const auto badgesState = entry->chatListBadgesState();
+	const auto cleared = entry->pendingClear();
+	const auto badgesState = cleared
+		? BadgesState()
+		: entry->chatListBadgesState();
 	entry->chatListPreloadData(); // Allow chat list message resolve.
-	const auto item = entry->chatListMessage();
+	const auto canonicalItem = entry->chatListMessage();
+	const auto item = history
+		? history->chatListPreviewMessage()
+		: canonicalItem;
 	const auto cloudDraft = [&]() -> const Data::Draft*{
 		if (!thread) {
 			return nullptr;
@@ -1169,7 +1223,10 @@ void RowPainter::Paint(
 	const auto displayDate = [&]() -> TimeId {
 		const auto itemDate = item ? item->date() : TimeId(0);
 		const auto draftDate = cloudDraft ? cloudDraft->date : TimeId(0);
-		return std::max(itemDate, draftDate);
+		const auto hintDate = (history && !cleared)
+			? history->topMessageHintDate()
+			: TimeId(0);
+		return std::max({ itemDate, draftDate, hintDate });
 	}();
 	const auto displayPinnedIcon = badgesState.empty()
 		&& entry->isPinnedDialog(context.filter)
@@ -1240,15 +1297,20 @@ void RowPainter::Paint(
 			const auto monoforum = (peer && context.st->topicsHeight)
 				? peer->monoforum()
 				: nullptr;
-			if (!view->prepared(item, forum, monoforum)) {
+			const auto plain = (forum || monoforum)
+				&& !PreviewInCanonicalTopic(
+					item,
+					canonicalItem,
+					forum != nullptr);
+			if (plain || !view->prepared(item, forum, monoforum)) {
 				view->prepare(
 					item,
-					forum,
-					monoforum,
+					plain ? nullptr : forum,
+					plain ? nullptr : monoforum,
 					[=] { entry->updateChatListEntry(); },
 					{});
 			}
-			if (forum || monoforum) {
+			if ((forum || monoforum) && !plain) {
 				rect.setHeight(context.st->topicsHeight + rect.height());
 			}
 			view->paint(p, rect, context);
@@ -1276,7 +1338,7 @@ void RowPainter::Paint(
 }
 
 void RowPainter::Paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const FakeRow*> row,
 		const PaintContext &context) {
 	const auto item = row->item();
@@ -1285,14 +1347,14 @@ void RowPainter::Paint(
 	const auto history = topic ? nullptr : item->history().get();
 	const auto entry = topic ? (Entry*)topic : (Entry*)history;
 	auto cloudDraft = nullptr;
-	const auto from = [&] {
+	const auto from = [&]() -> PeerData* {
 		const auto in = row->searchInChat();
 		if (topic && (in.topic() != topic)) {
-			return (PeerData*)nullptr;
+			return nullptr;
 		} else if (in && !itemIsFiltered) {
 			return item->displayFrom();
 		} else if (!history) {
-			return (PeerData*)nullptr;
+			return nullptr;
 		}
 		return history->peer->migrateTo()
 			? history->peer->migrateTo()
@@ -1420,8 +1482,14 @@ QRect RowPainter::SendActionAnimationRect(
 		height);
 }
 
+int CollapsedRowTextBaseline() {
+	return (st::dialogsImportantBarHeight - st::dialogsUnreadHeight) / 2
+		+ (st::dialogsUnreadHeight - st::dialogsUnreadFont->height) / 2
+		+ st::dialogsUnreadFont->ascent;
+}
+
 void PaintCollapsedRow(
-		Painter &p,
+		QPainter &p,
 		const BasicRow &row,
 		Data::Folder *folder,
 		const QString &text,
@@ -1438,9 +1506,7 @@ void PaintCollapsedRow(
 		p.setFont(st::semiboldFont);
 		p.setPen(st::dialogsNameFg);
 
-		const auto textBaseline = unreadTop
-			+ (st::dialogsUnreadHeight - st::dialogsUnreadFont->height) / 2
-			+ st::dialogsUnreadFont->ascent;
+		const auto textBaseline = CollapsedRowTextBaseline();
 		const auto left = context.narrow
 			? ((context.width - st::semiboldFont->width(text)) / 2)
 			: st::dialogsTopBarLeftPadding;

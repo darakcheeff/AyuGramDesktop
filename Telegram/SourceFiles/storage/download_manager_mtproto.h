@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "data/data_file_origin.h"
 #include "base/timer.h"
 #include "base/weak_ptr.h"
+#include "data/data_file_origin.h"
 
 class ApiWrap;
 
@@ -53,7 +53,8 @@ public:
 		MTP::DcId dcId,
 		int index,
 		int amountAtRequestStart,
-		crl::time timeAtRequestStart);
+		crl::time timeAtRequestStart,
+		bool floodDelayed);
 	void checkSendNextAfterSuccess(MTP::DcId dcId);
 	[[nodiscard]] int chooseSessionIndex(MTP::DcId dcId) const;
 	int restartAllSessions();
@@ -105,15 +106,19 @@ private:
 		int timeouts = 0; // Since all sessions had successes >= required.
 		int totalRequested = 0;
 	};
+	struct KillSessionsWhen {
+		crl::time when = 0;
+		bool retry = false;
+	};
 
 	void checkSendNext();
 	void checkSendNext(MTP::DcId dcId, Queue &queue);
 	bool trySendNextPart(MTP::DcId dcId, Queue &queue);
 
-	void killSessionsSchedule(MTP::DcId dcId);
+	void killSessionsSchedule(MTP::DcId dcId, bool retry = false);
 	void killSessionsCancel(MTP::DcId dcId);
 	void killSessions();
-	void killSessions(MTP::DcId dcId);
+	[[nodiscard]] bool killSessions(MTP::DcId dcId, bool retry);
 
 	void resetGeneration();
 	void sessionTimedOut(MTP::DcId dcId, int index);
@@ -131,7 +136,7 @@ private:
 	base::Timer _resetGenerationTimer;
 	base::Timer _stallCheckTimer;
 
-	base::flat_map<MTP::DcId, crl::time> _killSessionsWhen;
+	base::flat_map<MTP::DcId, KillSessionsWhen> _killSessionsWhen;
 	base::Timer _killSessionsTimer;
 
 	base::flat_map<MTP::DcId, Queue> _queues;
@@ -165,6 +170,7 @@ public:
 	[[nodiscard]] const Location &location() const;
 
 	[[nodiscard]] virtual bool readyToRequest() const = 0;
+	[[nodiscard]] bool readyToLoadPart() const;
 	void loadPart(int sessionIndex);
 	void removeSession(int sessionIndex);
 	[[nodiscard]] std::vector<int64> cancelSessionRequests(int sessionIndex);
@@ -194,6 +200,7 @@ private:
 		mutable int sessionIndex = 0;
 		int requestedInSession = 0;
 		crl::time sent = 0;
+		bool floodDelayed = false;
 
 		inline bool operator<(const RequestData &other) const {
 			return offset < other.offset;
@@ -220,9 +227,12 @@ private:
 	[[nodiscard]] virtual int64 takeNextRequestOffset() = 0;
 	virtual bool feedPart(int64 offset, const QByteArray &bytes) = 0;
 	virtual bool setWebFileSizeHook(int64 size);
+	virtual void requeueOffset(int64 offset);
 	virtual void cancelOnFail() = 0;
 
 	void cancelRequest(mtpRequestId requestId);
+	void failRequest(mtpRequestId requestId);
+	void failFinishedRequest(const RequestData &requestData, bool hashes);
 	void makeRequest(const RequestData &requestData);
 	void normalPartLoaded(
 		const MTPupload_File &result,
@@ -241,7 +251,7 @@ private:
 		const MTPVector<MTPFileHash> &result,
 		mtpRequestId requestId);
 
-	void partLoaded(int64 offset, const QByteArray &bytes);
+	bool partLoaded(int64 offset, const QByteArray &bytes);
 
 	bool partFailed(const MTP::Error &error, mtpRequestId requestId);
 	bool normalPartFailed(
@@ -273,7 +283,7 @@ private:
 		int64 offset,
 		bytes::const_span buffer);
 
-	void subscribeToNonPremiumLimit();
+	void subscribeToDelays();
 
 	const not_null<DownloadManagerMtproto*> _owner;
 	const MTP::DcId _dcId = 0;
@@ -284,6 +294,7 @@ private:
 
 	base::flat_map<mtpRequestId, RequestData> _sentRequests;
 	base::flat_map<int64, mtpRequestId> _requestByOffset;
+	base::flat_set<int64> _resendOffsets;
 
 	MTP::DcId _cdnDcId = 0;
 	QByteArray _cdnToken;
@@ -293,7 +304,7 @@ private:
 	base::flat_map<RequestData, QByteArray> _cdnUncheckedParts;
 	mtpRequestId _cdnHashesRequestId = 0;
 
-	rpl::lifetime _nonPremiumLimitSubscription;
+	rpl::lifetime _delaysLifetime;
 
 };
 

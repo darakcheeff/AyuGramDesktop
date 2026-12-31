@@ -19,9 +19,11 @@ template<typename MTPObject>
 [[nodiscard]] std::vector<char> serializeDialogs(const MTPmessages_Dialogs &dialogs);
 [[nodiscard]] MTPmessages_Dialogs deserializeDialogs(const std::vector<char> &serialized);
 
-std::pair<std::string, std::vector<char>> serializeTextWithEntities(not_null<HistoryItem*> item);
-[[nodiscard]] MTPVector<MTPMessageEntity> deserializeTextWithEntities(std::vector<char> serialized);
-int mapItemFlagsToMTPFlags(not_null<HistoryItem*> item);
+[[nodiscard]] auto serializeTextWithEntities(not_null<HistoryItem*> item)
+-> std::pair<std::string, std::vector<char>>;
+[[nodiscard]] MTPVector<MTPMessageEntity> deserializeTextWithEntities(
+	std::vector<char> serialized);
+[[nodiscard]] int mapItemFlagsToMTPFlags(not_null<HistoryItem*> item);
 [[nodiscard]] MTPMessage toMTPMessage(const AyuMessageBase &m);
 
 } // namespace AyuMapper

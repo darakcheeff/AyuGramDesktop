@@ -7,11 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/downloads/info_downloads_widget.h"
 
+#include "core/application.h"
+#include "data/data_download_manager.h"
+#include "data/data_user.h"
 #include "info/downloads/info_downloads_inner_widget.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
+#include "lang/lang_keys.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/search_field_controller.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/ui_utility.h"
@@ -107,9 +110,16 @@ void Widget::selectionAction(SelectionAction action) {
 }
 
 void Widget::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
-	const auto window = controller()->parentController();
+	AddDeleteAllAction(this, controller(), addAction);
+}
+
+void AddDeleteAllAction(
+		not_null<QWidget*> widget,
+		not_null<Controller*> controller,
+		const Ui::Menu::MenuCallback &addAction) {
+	const auto window = controller->parentController();
 	const auto restartSessions = [=] {
-		const auto restarted = controller()->session().downloader().restartAllSessions();
+		const auto restarted = controller->session().downloader().restartAllSessions();
 		window->showToast(restarted > 0
 			? QString::fromUtf8("Перезапущено сессий загрузок: %1").arg(restarted)
 			: QString::fromUtf8("Нет активных сессий загрузок"));
@@ -132,7 +142,7 @@ void Widget::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 			? QString()
 			: tr::lng_downloads_delete_in_cloud(tr::now);
 		const auto deleteSure = [=, &manager](Fn<void()> close) {
-			Ui::PostponeCall(this, close);
+			Ui::PostponeCall(widget, close);
 			manager.deleteAll();
 		};
 		window->show(Ui::MakeConfirmBox({

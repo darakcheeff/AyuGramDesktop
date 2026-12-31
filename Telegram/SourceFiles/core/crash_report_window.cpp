@@ -7,26 +7,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/crash_report_window.h"
 
-#include "core/crash_reports.h"
-#include "core/application.h"
-#include "core/sandbox.h"
-#include "core/update_checker.h"
-#include "core/ui_integration.h"
-#include "core/version.h"
-#include "window/main_window.h"
-#include "platform/platform_specific.h"
 #include "base/zlib_help.h"
+#include "core/application.h"
+#include "core/crash_reports.h"
+#include "core/sandbox.h"
+#include "core/ui_integration.h"
+#include "core/update_checker.h"
+#include "core/version.h"
+#include "platform/platform_specific.h"
+#include "window/main_window.h"
 
-#include <QtWidgets/QFileDialog>
-#include <QtWidgets/QMenu>
+#include <QtCore/QStandardPaths>
 #include <QtGui/QClipboard>
 #include <QtGui/QContextMenuEvent>
+#include <QtGui/QDesktopServices>
 #include <QtGui/QFontInfo>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QScreen>
-#include <QtGui/QDesktopServices>
-#include <QtCore/QStandardPaths>
-#include <QtCore/QTimer>
+#include <QtWidgets/QFileDialog>
+#include <QtWidgets/QMenu>
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -38,7 +37,7 @@ constexpr auto kDefaultProxyPort = 80;
 
 } // namespace
 
-PreLaunchWindow *PreLaunchWindowInstance = nullptr;
+auto PreLaunchWindowInstance = (PreLaunchWindow*)nullptr;
 
 PreLaunchWindow::PreLaunchWindow(QString title) {
 	setWindowIcon(Window::CreateIcon());
@@ -249,9 +248,12 @@ NotStartedWindow::NotStartedWindow()
 : _label(this)
 , _log(this)
 , _close(this) {
-	_label.setText(u"Could not start AyuGram Desktop!\nYou can see complete log below:"_q);
-
-	_log.setPlainText(Logs::full());
+	const auto log = Logs::full();
+	_label.setText(log.isEmpty()
+		? u"Could not start AyuGram Desktop!"_q
+		: u"Could not start AyuGram Desktop!\n"
+			"You can see complete log below:"_q);
+	_log.setPlainText(log.isEmpty() ? CrashReports::OpenError() : log);
 
 	connect(&_close, &QPushButton::clicked, [=] { close(); });
 	_close.setText(u"CLOSE"_q);
@@ -335,7 +337,7 @@ LastCrashedWindow::LastCrashedWindow(
 	if (_sendingState != SendingNoReport) {
 		qint64 dumpsize = 0;
 		QString dumpspath = cWorkingDir() + u"tdata/dumps"_q;
-#if defined Q_OS_MAC && !defined MAC_USE_BREAKPAD
+#if defined Q_OS_MACOS && !defined MAC_USE_BREAKPAD
 		dumpspath += u"/completed"_q;
 #endif
 		QString possibleDump = getReportField(qstr("minidump"), qstr("Minidump:"));
@@ -361,7 +363,10 @@ LastCrashedWindow::LastCrashedWindow(
 				QString name = list.at(i).fileName();
 				if (name.endsWith(qstr(".dmp"))) {
 					QDateTime modified = list.at(i).lastModified();
-					if (maxDump.isEmpty() || qAbs(workingModified.secsTo(modified)) < qAbs(workingModified.secsTo(maxDumpModified))) {
+					if (maxDump.isEmpty()
+						|| std::abs(workingModified.secsTo(modified))
+							< std::abs(
+								workingModified.secsTo(maxDumpModified))) {
 						maxDump = name;
 						maxDumpModified = modified;
 						maxDumpFull = list.at(i).absoluteFilePath();
@@ -369,7 +374,8 @@ LastCrashedWindow::LastCrashedWindow(
 					}
 				}
 			}
-			if (!maxDump.isEmpty() && qAbs(workingModified.secsTo(maxDumpModified)) < 10) {
+			if (!maxDump.isEmpty()
+				&& std::abs(workingModified.secsTo(maxDumpModified)) < 10) {
 				_minidumpName = maxDump;
 				_minidumpFull = maxDumpFull;
 			}
@@ -607,30 +613,25 @@ void LastCrashedWindow::checkingFinished() {
 
 	auto multipart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
 
-	{
-		QString version = getReportField(qstr("version"), qstr("Version:"));
-		if (!version.isEmpty()) {
-			const auto sentryVersion = QString("ayugram-desktop@%1").arg(version);
-
-			QHttpPart reportPart;
-			reportPart.setHeader(QNetworkRequest::ContentDispositionHeader,
-			                     QVariant(u"form-data; name=\"%1\""_q.arg("sentry[release]")));
-			reportPart.setBody(sentryVersion.toUtf8());
-			multipart->append(reportPart);
-		}
+	const auto addFormPart = [&](const QString &name, const QString &value) {
+		auto part = QHttpPart();
+		part.setHeader(
+			QNetworkRequest::ContentDispositionHeader,
+			QVariant(u"form-data; name=\"%1\""_q.arg(name)));
+		part.setBody(value.toUtf8());
+		multipart->append(part);
+	};
+	const auto version = getReportField(qstr("version"), qstr("Version:"));
+	if (!version.isEmpty()) {
+		addFormPart(
+			u"sentry[release]"_q,
+			u"ayugram-desktop@%1"_q.arg(version));
 	}
-
-	{
-		QString dumpFile = minidumpFileName();
-		if (!dumpFile.isEmpty()) {
-			const auto dumpId = dumpFile.replace(".dmp", "");
-
-			QHttpPart reportPart;
-			reportPart.setHeader(QNetworkRequest::ContentDispositionHeader,
-			                     QVariant(u"form-data; name=\"%1\""_q.arg("sentry[tags][dump-id]")));
-			reportPart.setBody(dumpId.toUtf8());
-			multipart->append(reportPart);
-		}
+	auto dumpFile = minidumpFileName();
+	if (!dumpFile.isEmpty()) {
+		addFormPart(
+			u"sentry[tags][dump-id]"_q,
+			dumpFile.replace(u".dmp"_q, QString()));
 	}
 
 	QHttpPart reportPart;

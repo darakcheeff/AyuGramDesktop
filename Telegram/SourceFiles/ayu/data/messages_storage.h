@@ -11,14 +11,26 @@
 
 namespace AyuMessages {
 
-void addEditedMessage(not_null<HistoryItem *> item);
-std::vector<AyuMessageBase> getEditedMessages(not_null<HistoryItem*> item, ID minId, ID maxId, int totalLimit);
-bool hasRevisions(not_null<HistoryItem*> item);
+void addEditedMessage(not_null<HistoryItem*> item);
+[[nodiscard]] std::vector<AyuMessageBase> getEditedMessages(
+	not_null<HistoryItem*> item,
+	ID minId,
+	ID maxId,
+	int totalLimit);
+[[nodiscard]] bool hasRevisions(not_null<HistoryItem*> item);
+void removeEditedMessage(ID fakeId);
 
 void addDeletedMessage(not_null<HistoryItem*> item);
-std::vector<AyuMessageBase> getDeletedMessages(not_null<PeerData*> peer, ID topicId, ID minId, ID maxId, int totalLimit, const QString &searchQuery = QString());
-bool hasDeletedMessages(not_null<PeerData*> peer, ID topicId);
+[[nodiscard]] std::vector<AyuMessageBase> getDeletedMessages(
+	not_null<PeerData*> peer,
+	ID topicId,
+	ID minId,
+	ID maxId,
+	int totalLimit,
+	const QString &searchQuery = QString());
+[[nodiscard]] bool hasDeletedMessages(not_null<PeerData*> peer, ID topicId);
 void removeDeletedMessage(not_null<HistoryItem*> item);
+void removeDeletedMessage(not_null<PeerData*> peer, ID messageId);
 void clearDeletedMessages(not_null<PeerData*> peer, ID topicId);
 
 void addLocalMessage(not_null<HistoryItem *> item);
@@ -30,4 +42,4 @@ void saveCachedDialogs(ID userId, int folderId, const std::vector<char> &seriali
 std::vector<char> getCachedDialogs(ID userId, int folderId);
 bool isOffline(not_null<Main::Session*> session);
 
-}
+} // namespace AyuMessages

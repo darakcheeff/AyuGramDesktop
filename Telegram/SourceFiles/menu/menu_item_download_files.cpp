@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "menu/menu_item_download_files.h"
 
-#include "base/base_file_utilities.h"
+#include "base/flat_set.h"
 #include "base/unixtime.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -20,18 +20,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
 #include "data/data_session.h"
+// HistoryView::SelectedItem.
+#include "history/view/history_view_list_widget.h"
 #include "history/history_inner_widget.h"
 #include "history/history_item.h"
-#include "history/view/history_view_list_widget.h" // HistoryView::SelectedItem.
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "mainwindow.h"
 #include "storage/storage_account.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/popup_menu.h"
-#include "window/window_session_controller.h"
 #include "window/window_controller.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_widgets.h"
@@ -42,19 +42,32 @@ namespace {
 using Documents = std::vector<std::pair<not_null<DocumentData*>, FullMsgId>>;
 using Photos = std::vector<std::pair<not_null<PhotoData*>, FullMsgId>>;
 
-[[nodiscard]] bool Added(
+template <typename List>
+[[nodiscard]] bool OriginsAvailable(const List &list) {
+	for (const auto &[media, itemId] : list) {
+		const auto item = media->owner().message(itemId);
+		if (!item || !item->computeUnavailableReason().isEmpty()) {
+			return false;
+		}
+	}
+	return true;
+}
+
+[[nodiscard]] bool Collected(
 		HistoryItem *item,
 		Documents &documents,
 		Photos &photos) {
-	if (item && !item->forbidsForward()) {
-		if (const auto media = item->media()) {
-			if (const auto photo = media->photo()) {
-				photos.emplace_back(photo, item->fullId());
-				return true;
-			} else if (const auto document = media->document()) {
-				documents.emplace_back(document, item->fullId());
-				return true;
-			}
+	if (!item || !item->computeUnavailableReason().isEmpty()) {
+		return false;
+	} else if (item->forbidsSaving()) {
+		return true;
+	} else if (const auto media = item->media()) {
+		if (const auto photo = media->photo()) {
+			photos.emplace_back(photo, item->fullId());
+			return true;
+		} else if (const auto document = media->document()) {
+			documents.emplace_back(document, item->fullId());
+			return true;
 		}
 	}
 	return false;
@@ -100,6 +113,10 @@ void AddAction(
 		const auto showToast = !shouldShowToast
 			? Fn<void(const QString &)>(nullptr)
 			: [=](const QString &lastPath) {
+				const auto controller = weak.get();
+				if (!controller) {
+					return;
+				}
 				const auto filter = [lastPath](const auto ...) {
 					File::ShowInFolder(lastPath);
 					return false;
@@ -152,9 +169,12 @@ void AddAction(
 					path);
 			};
 			auto lastPath = QString();
+			auto allSaved = true;
 			for (auto i = 0; i < views.size(); i++) {
 				lastPath = fullPath(i + 1);
-				if (views[i]->saveToFile(lastPath) && dates[i] > 0) {
+				if (!views[i]->saveToFile(lastPath)) {
+					allSaved = false;
+				} else if (dates[i] > 0) {
 					auto f = QFile(lastPath);
 					if (f.open(QIODevice::ReadWrite)) {
 						const auto when = base::unixtime::parse(dates[i]);
@@ -167,7 +187,7 @@ void AddAction(
 					}
 				}
 			}
-			if (showToast) {
+			if (showToast && allSaved) {
 				showToast(lastPath);
 			}
 		};
@@ -186,48 +206,62 @@ void AddAction(
 		}
 	};
 	const auto saveDocuments = [=](const QString &folderPath) {
-		auto usedPaths = base::flat_set<QString>();
+		const auto nameKey = [](const QString &path) {
+			return QFileInfo(path).fileName().normalized(
+				QString::NormalizationForm_C).toCaseFolded();
+		};
+		const auto directory = QDir(folderPath);
+		auto usedNames = base::flat_set<QString>();
+		if (!folderPath.isEmpty()) {
+			for (const auto &[document, origin] : documents) {
+				const auto path = document->loadingFilePath();
+				if (!path.isEmpty() && QFileInfo(path).absoluteDir() == directory) {
+					usedNames.emplace(nameKey(path));
+				}
+			}
+		}
+		auto savedDocuments = base::flat_set<not_null<DocumentData*>>();
 		for (const auto &[document, origin] : documents) {
+			if (!savedDocuments.emplace(document).second) {
+				continue;
+			}
 			if (!folderPath.isEmpty()) {
-				QDir().mkpath(folderPath);
-				auto name = base::FileNameFromUserString(
-					document->filename());
-				if (name.isEmpty()) {
-					const auto patterns = Core::MimeTypeForName(
-						document->mimeString()).globPatterns();
-					const auto ext = patterns.isEmpty()
-						? (document->isVideoFile()
-							? u".mp4"_q
-							: document->isVoiceMessage()
-							? u".ogg"_q
-							: QString())
-						: QString(patterns.front()).replace('*', QString());
-					const auto prefix = document->isVideoFile()
-						? u"video"_q
-						: document->isVoiceMessage()
-						? u"audio"_q
-						: u"doc"_q;
-					name = QFileInfo(filedialogDefaultName(
-						prefix,
-						ext,
-						folderPath)).fileName();
+				const auto already = document->filepath(true);
+				if (!already.isEmpty()
+					&& QFileInfo(already).absoluteDir() == directory) {
+					continue;
 				}
-				const auto info = QFileInfo(name);
-				const auto baseName = info.completeBaseName();
-				const auto suffix = info.suffix().isEmpty()
-					? QString()
-					: ('.' + info.suffix());
-				auto candidate = folderPath + name;
-				auto index = 2;
-				while (usedPaths.contains(candidate)
-					|| QFileInfo::exists(candidate)) {
-					candidate = folderPath
-						+ baseName
-						+ u" (%1)"_q.arg(index++)
-						+ suffix;
+				const auto loading = document->loadingFilePath();
+				if (!loading.isEmpty()
+					&& QFileInfo(loading).absoluteDir() == directory) {
+					document->save(origin, loading);
+					continue;
 				}
-				usedPaths.insert(candidate);
-				document->save(origin, candidate);
+				auto path = DocumentFileNameForSave(
+					document,
+					false,
+					QString(),
+					directory);
+				if (path.isEmpty()) {
+					continue;
+				}
+				if (usedNames.contains(nameKey(path))) {
+					const auto info = QFileInfo(path);
+					const auto suffix = info.suffix();
+					const auto extension = suffix.isEmpty()
+						? QString()
+						: ('.' + suffix);
+					const auto prefix = path.chopped(extension.size());
+					for (auto i = 2;; ++i) {
+						path = prefix + u" (%1)"_q.arg(i) + extension;
+						if (!usedNames.contains(nameKey(path))
+							&& !QFileInfo::exists(path)) {
+							break;
+						}
+					}
+				}
+				usedNames.emplace(nameKey(path));
+				document->save(origin, path);
 				if (document->loading()
 					&& !document->loadingFilePath().isEmpty()) {
 					if (const auto item = document->owner().message(origin)) {
@@ -250,7 +284,9 @@ void AddAction(
 	};
 	const auto chooseFolderAndSave = [=] {
 		const auto controller = weak.get();
-		if (!controller) {
+		if (!controller
+			|| !OriginsAvailable(documents)
+			|| !OriginsAvailable(photos)) {
 			return;
 		}
 		const auto initialPath = [] {
@@ -301,7 +337,7 @@ void AddDownloadFilesAction(
 	auto docs = Documents();
 	auto photos = Photos();
 	for (const auto &item : items) {
-		Added(item, docs, photos);
+		Collected(item, docs, photos);
 	}
 	if (docs.empty() && photos.empty()) {
 		return;

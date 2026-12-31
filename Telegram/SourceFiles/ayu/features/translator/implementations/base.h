@@ -19,7 +19,7 @@
 
 namespace Main {
 class Session;
-}
+} // namespace Main
 
 namespace Ayu::Translator {
 
@@ -28,14 +28,16 @@ using CallbackFail = std::function<void()>;
 
 using MultiThreadCallbackSuccess = std::function<void(const TextWithEntities &)>;
 
-QString randomDesktopUserAgent();
+[[nodiscard]] QString RandomDesktopUserAgent();
 
-bool shouldWrapInHtml();
+[[nodiscard]] bool ShouldWrapInHtml();
 
-QString parseJsonPath(const QByteArray &body, const QString &jsonPath, bool *ok);
+[[nodiscard]] QString ParseJsonPath(
+	const QByteArray &body,
+	const QString &jsonPath,
+	bool *ok);
 
-struct PassedData
-{
+struct PassedData {
 	MTPflags<MTPmessages_translateText::Flags> flags;
 	MTPInputPeer peer;
 	MTPVector<MTPint> idList;
@@ -43,16 +45,14 @@ struct PassedData
 	MTPstring toLang;
 };
 
-struct ParsedData
-{
+struct ParsedData {
 	std::vector<TextWithEntities> texts;
 	QString fromLang;
 	QString toLang;
 };
 
-struct StartTranslationArgs
-{
-	Main::Session *session;
+struct StartTranslationArgs {
+	Main::Session *session = nullptr;
 
 	PassedData requestData;
 	ParsedData parsedData;
@@ -61,46 +61,43 @@ struct StartTranslationArgs
 	CallbackFail onFail;
 };
 
-struct ParsedDataSingle
-{
+struct ParsedDataSingle {
 	TextWithEntities text;
 	QString fromLang;
 	QString toLang;
 };
 
-struct MultiThreadArgs
-{
+struct MultiThreadArgs {
 	ParsedDataSingle parsedData;
 
 	MultiThreadCallbackSuccess onSuccess;
 	CallbackFail onFail;
 };
 
-class BaseTranslator : public QObject
-{
+class BaseTranslator : public QObject {
 	Q_OBJECT
 
 public:
 	explicit BaseTranslator(QObject *parent = nullptr)
-		: QObject(parent) {
+	: QObject(parent) {
 	}
 
 	~BaseTranslator() override = default;
 
-	[[nodiscard]] virtual QSet<QString> supportedLanguages() const { return {}; }
+	[[nodiscard]] virtual QSet<QString> supportedLanguages() const {
+		return {};
+	}
 
-	virtual void startTranslation(
-		const StartTranslationArgs &args
-	) = 0;
+	virtual void startTranslation(const StartTranslationArgs &args) = 0;
+
 };
 
-class MultiThreadTranslator : public BaseTranslator
-{
+class MultiThreadTranslator : public BaseTranslator {
 	Q_OBJECT
 
 public:
 	explicit MultiThreadTranslator(QObject *parent = nullptr)
-		: BaseTranslator(parent) {
+	: BaseTranslator(parent) {
 	}
 
 	~MultiThreadTranslator() override = default;
@@ -109,13 +106,11 @@ public:
 	[[nodiscard]] virtual int getMaxRetries() const { return 3; }
 	[[nodiscard]] virtual int getBaseWaitTimeMs() const { return 1000; }
 
-	void startTranslation(
-		const StartTranslationArgs &args
-	) override;
+	void startTranslation(const StartTranslationArgs &args) override;
 
 	[[nodiscard]] virtual QPointer<QNetworkReply> startSingleTranslation(
-		const MultiThreadArgs &args
-	) = 0;
+		const MultiThreadArgs &args) = 0;
+
 };
 
-}
+} // namespace Ayu::Translator
