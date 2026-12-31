@@ -25,8 +25,4 @@ void RCManager::gotFailure(QNetworkReply::NetworkError) {
 void RCManager::clearSentRequest() {
 }
 
-bool RCManager::parseResponse(const QByteArray &) {
-	return false;
-}
-
 RCManager::~RCManager() = default;
