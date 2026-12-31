@@ -1417,25 +1417,9 @@ void OverlayWidget::updateTtlBadgePosition() {
 }
 
 void OverlayWidget::markTimedMediaRead() {
-	const auto item = _message;
-	if (!item || !item->isTtlCoveredMedia()) {
-		return;
-	} else if (item->isIncomingUnreadMedia()) {
-		item->history()->session().api().markContentsRead(item);
-	}
 }
 
 void OverlayWidget::checkSingleViewMediaBurn() {
-	const auto item = _message;
-	if (!item || item->out()) {
-		return;
-	}
-	const auto media = item->media();
-	if (media
-		&& media->ttlSecondsSingleView()
-		&& item->isTtlCoveredMedia()) {
-		item->clearMediaAsExpired();
-	}
 }
 
 void OverlayWidget::updateNavigationControlsGeometry() {

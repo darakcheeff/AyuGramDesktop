@@ -1676,6 +1676,9 @@ void ApiWrap::markContentsRead(
 		QVector<MTPint>>();
 	markedIds.reserve(items.size());
 	for (const auto &item : items) {
+		if (item->media() && item->media()->ttlSeconds()) {
+			continue;
+		}
 		const auto passthrough = (item->isUnreadMention()
 				|| item->hasUnreadReaction())
 			&& !item->isUnreadMedia();
@@ -1714,6 +1717,9 @@ void ApiWrap::markContentsRead(
 }
 
 void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
+	if (item->media() && item->media()->ttlSeconds()) {
+		return;
+	}
 	const auto passthrough = (item->isUnreadMention()
 			|| item->hasUnreadReaction())
 		&& !item->isUnreadMedia();

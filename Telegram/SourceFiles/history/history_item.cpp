@@ -3199,45 +3199,6 @@ void HistoryItem::contributeToSlowmode(TimeId realDate) {
 }
 
 void HistoryItem::clearMediaAsExpired() {
-	const auto media = this->media();
-	if (!media || !media->ttlSeconds()) {
-		return;
-	}
-	const auto &settings = AyuSettings::getInstance();
-	if (settings.saveDeletedMessages() && isIncomingUnreadMedia()) {
-		return;
-	}
-	unarmMediaDestroy();
-	if (settings.saveDeletedMessages()) {
-		RemoveComponents(HistoryServiceSelfDestruct::Bit());
-		_history->owner().requestItemViewRefresh(this);
-		return;
-	}
-
-	const auto wasServiceMessage = _isServiceMessage;
-	if (const auto document = media->document()) {
-		document->clearLocalCache();
-
-		applyEditionToHistoryCleared();
-		_isServiceMessage = wasServiceMessage;
-		auto text = (document->isVideoFile()
-			? tr::lng_ttl_video_expired
-			: document->isVoiceMessage()
-			? tr::lng_ttl_voice_expired
-			: document->isVideoMessage()
-			? tr::lng_ttl_round_expired
-			: tr::lng_message_empty)(tr::now, tr::marked);
-		updateServiceText({ std::move(text) });
-		_flags |= MessageFlag::ReactionsAllowed;
-	} else if (const auto photo = media->photo()) {
-		applyEditionToHistoryCleared();
-		_isServiceMessage = wasServiceMessage;
-		photo->clearLocalCache();
-		updateServiceText({
-			tr::lng_ttl_photo_expired(tr::now, tr::marked)
-		});
-		_flags |= MessageFlag::ReactionsAllowed;
-	}
 }
 
 void HistoryItem::addToUnreadThings(HistoryUnreadThings::AddType type) {
@@ -8766,25 +8727,7 @@ void HistoryItem::setSelfDestruct(
 }
 
 void HistoryItem::armMediaDestroy(TimeId destroyAt) {
-	Expects(destroyAt > 0);
-
-	const auto selfdestruct = Get<HistoryServiceSelfDestruct>();
-	if (!selfdestruct) {
-		return;
-	}
-	const auto at = std::get_if<TimeId>(&selfdestruct->destructAt);
-	if (!at || *at == destroyAt) {
-		return;
-	} else if (*at > 0) {
-		_history->owner().unregisterMediaDestroy(*at, this);
-	}
-	selfdestruct->destructAt = destroyAt;
-	if (destroyAt <= base::unixtime::now()) {
-		clearMediaAsExpired();
-	} else {
-		_history->owner().registerMediaDestroy(destroyAt, this);
-		_history->owner().requestItemRepaint(this);
-	}
+	return;
 }
 
 void HistoryItem::unarmMediaDestroy() {
@@ -8797,23 +8740,7 @@ void HistoryItem::unarmMediaDestroy() {
 }
 
 void HistoryItem::applyMediaContentsRead(TimeId readDate) {
-	const auto media = _media.get();
-	const auto ttl = media ? TimeId(media->ttlSeconds()) : TimeId();
-	if (ttl <= 0) {
-		return;
-	}
-	const auto now = base::unixtime::now();
-	if (media->ttlSecondsSingleView() || !readDate || readDate + ttl <= now) {
-		clearMediaAsExpired();
-	} else {
-		AddComponents(HistoryServiceSelfDestruct::Bit());
-		const auto selfdestruct = Get<HistoryServiceSelfDestruct>();
-		selfdestruct->timeToLive = ttl;
-		selfdestruct->type = media->document()
-			? HistoryServiceSelfDestruct::Type::Video
-			: HistoryServiceSelfDestruct::Type::Photo;
-		armMediaDestroy(readDate + ttl);
-	}
+	return;
 }
 
 PreparedServiceText HistoryItem::prepareInvitedToCallText(
