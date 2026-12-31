@@ -1087,39 +1087,9 @@ void SessionNavigation::resolveCollectible(
 		PeerId ownerId,
 		const QString &entity,
 		Fn<void(QString)> fail) {
-	if (_collectibleEntity == entity) {
-		return;
+	if (fail) {
+		fail(QString());
 	}
-	_collectibleEntity = entity;
-	_api.request(base::take(_collectibleRequestId)).cancel();
-	const auto phone = (Ui::DetectCollectibleType(entity)
-		== Ui::CollectibleType::Phone);
-	_collectibleRequestId = _api.request(MTPfragment_GetCollectibleInfo(
-		(phone
-			? MTP_inputCollectiblePhone(MTP_string(entity))
-			: MTP_inputCollectibleUsername(MTP_string(entity)))
-	)).done([=](const MTPfragment_CollectibleInfo &result) {
-		const auto entity = base::take(_collectibleEntity);
-		_collectibleRequestId = 0;
-		const auto show = uiShow();
-		if (phone) {
-			show->show(Box(
-				Ui::CollectibleInfoBox,
-				Parse(entity, _session->data().peer(ownerId), result)));
-		} else {
-			show->show(Box(
-				Wallet::CollectibleUsernameInfoBox,
-				show,
-				entity,
-				result));
-		}
-	}).fail([=](const MTP::Error &error) {
-		_collectibleEntity = QString();
-		_collectibleRequestId = 0;
-		if (fail) {
-			fail(error.type());
-		}
-	}).send();
 }
 
 void SessionNavigation::resolveConferenceCall(
@@ -4540,32 +4510,9 @@ void SessionController::showStarsTopUp() {
 }
 
 void SessionController::showStarGiftAuction(const QString &slug) {
-	_starGiftAuctionLifetime.destroy();
-
-	const auto requesting = _starGiftAuctionLifetime.make_state<
-		base::has_weak_ptr
-	>();
-	const auto guard = base::make_weak(requesting);
-	const auto weak = base::make_weak(this);
-	session().giftAuctions().resolveSlug(slug, [=](uint64 giftId) {
-		if (!guard || !weak) {
-			return;
-		}
-		_starGiftAuctionLifetime.destroy();
-		if (giftId) {
-			showStarGiftAuction(giftId);
-		}
-	});
 }
 
 void SessionController::showStarGiftAuction(uint64 giftId) {
-	_starGiftAuctionLifetime.destroy();
-	_starGiftAuctionLifetime = Ui::ShowStarGiftAuction(
-		this,
-		nullptr,
-		giftId,
-		[] {},
-		[=] { _starGiftAuctionLifetime.destroy(); });
 }
 
 void SessionController::showCloudPassword(const QString &highlight) {

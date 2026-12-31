@@ -5450,6 +5450,7 @@ void HistoryWidget::messagesReceived(
 		setMsgId(_delayedShowAtMsgId, _delayedShowAtMsgParams);
 		historyLoaded();
 	}
+	AyuMessages::restoreDeletedInSlice(peer->owner().history(peer), *histList);
 	if (session().supportMode()) {
 		crl::on_main(this, [=] { checkSupportPreload(); });
 	}

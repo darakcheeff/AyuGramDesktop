@@ -41,5 +41,6 @@ MTPmessages_Messages getLocalMTPMessages(not_null<PeerData*> peer, ID topicId, I
 void saveCachedDialogs(ID userId, int folderId, const std::vector<char> &serialized);
 std::vector<char> getCachedDialogs(ID userId, int folderId);
 bool isOffline(not_null<Main::Session*> session);
+void restoreDeletedInSlice(not_null<History*> history, const QVector<MTPMessage> &slice);
 
 } // namespace AyuMessages

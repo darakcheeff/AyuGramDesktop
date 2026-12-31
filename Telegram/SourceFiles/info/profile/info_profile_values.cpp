@@ -673,12 +673,7 @@ rpl::producer<int> SavedSublistCountValue(
 }
 
 rpl::producer<int> PeerGiftsCountValue(not_null<PeerData*> peer) {
-	return peer->session().changes().peerFlagsValue(
-		peer,
-		UpdateFlag::PeerGifts
-	) | rpl::map([=] {
-		return peer->peerGiftsCount();
-	});
+	return rpl::single(0);
 }
 
 rpl::producer<bool> CanAddMemberValue(not_null<PeerData*> peer) {

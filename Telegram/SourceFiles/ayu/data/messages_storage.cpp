@@ -237,4 +237,47 @@ bool isOffline(not_null<Main::Session*> session) {
 	const auto state = session->account().mtp().dcstate();
 	return (state == MTP::ConnectingState || state == MTP::DisconnectedState || (state < 0 && state > -600));
 }
+
+void restoreDeletedInSlice(not_null<History*> history, const QVector<MTPMessage> &slice) {
+	if (!AyuSettings::getInstance().saveDeletedMessages()) {
+		return;
+	}
+	ID minId = 0;
+	ID maxId = 0;
+	for (const auto &msg : slice) {
+		const auto id = IdFromMessage(msg).bare;
+		if (id <= 0) {
+			continue;
+		}
+		if (minId == 0 || id < minId) {
+			minId = id;
+		}
+		if (id > maxId) {
+			maxId = id;
+		}
+	}
+	if (history->loadedAtBottom()) {
+		maxId = 0;
+	}
+	if (history->loadedAtTop()) {
+		minId = 0;
+	}
+	const auto deleted = getDeletedMessages(history->peer, 0, minId, maxId, 100);
+	for (const auto &m : deleted) {
+		if (m.messageId <= 0) {
+			continue;
+		}
+		const auto msgId = MsgId(m.messageId);
+		if (history->owner().message(history->peer->id, msgId)) {
+			continue;
+		}
+		const auto mtp = AyuMapper::toMTPMessage(m);
+		const auto item = history->addNewMessage(
+			msgId,
+			mtp,
+			MessageFlags(),
+			NewMessageType::Existing);
+		item->setDeleted();
+	}
+}
 } // namespace AyuMessages
