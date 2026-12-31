@@ -211,44 +211,14 @@ jobs:
             rm -rf /tmp/ada-build
           fi
 
-          if [ ! -d "$DEPS/lib/cmake/tg_owt" ] && [ ! -d "$DEPS/lib64/cmake/tg_owt" ]; then
-            if [ ! -f "$DEPS/lib/pkgconfig/libpipewire-0.3.pc" ] && [ ! -f "$DEPS/lib64/pkgconfig/libpipewire-0.3.pc" ]; then
-              echo "=== Building pipewire 0.3.62 for standalone tg_owt ==="
-              rm -rf /tmp/pipewire-build
-              git clone -b 0.3.62 --depth=1 https://github.com/PipeWire/pipewire.git /tmp/pipewire-build
-              cd /tmp/pipewire-build
-              meson build --prefix="$DEPS" --buildtype=plain -Dtests=disabled -Dexamples=disabled -Dspa-plugins=disabled -Dsession-managers=
-              meson compile -C build
-              meson install -C build
-              cd /usr/src/tdesktop
-              rm -rf /tmp/pipewire-build
-            fi
-            export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig:$DEPS/lib64/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-            echo "=== Building pinned tg_owt (5c5c7125) for standalone ==="
-            rm -rf /tmp/tg_owt-build
-            mkdir -p /tmp/tg_owt-build
-            cd /tmp/tg_owt-build
-            git init
-            git remote add origin https://github.com/desktop-app/tg_owt.git
-            git fetch --depth=1 origin 5c5c71258777d0196dbb3a09cc37d2f56ead28ab
-            git reset --hard FETCH_HEAD
-            git submodule update --init --recursive --depth=1
-            cmake -B build -GNinja \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_INSTALL_PREFIX="$DEPS" \
-              -DTG_OWT_DLOPEN_PIPEWIRE=ON
-            cmake --build build -j$(nproc)
-            cmake --install build
-            cd /usr/src/tdesktop
-            rm -rf /tmp/tg_owt-build
-          fi
+          # Remove stale v7.0.9 tg_owt from $DEPS so centos_env:latest's v7.6.0 tg_owt is used directly
+          rm -rf "$DEPS/include/tg_owt" \
+                 "$DEPS/lib/cmake/tg_owt" \
+                 "$DEPS/lib64/cmake/tg_owt" \
+                 "$DEPS/lib/libtg_owt.a" \
+                 "$DEPS/lib64/libtg_owt.a"
 
-          echo "=== Overlaying pinned ada + tg_owt into ephemeral /usr/local ==="
-          rm -rf /usr/local/include/tg_owt \
-                 /usr/local/lib/cmake/tg_owt \
-                 /usr/local/lib64/cmake/tg_owt \
-                 /usr/local/lib/libtg_owt.a \
-                 /usr/local/lib64/libtg_owt.a
+          echo "=== Overlaying pinned ada into ephemeral /usr/local ==="
           cp -a "$DEPS/." /usr/local/
 
           CURRENT_QT=$(ls -1 /usr/local/include/QtCore 2>/dev/null | grep -E "^6\.[0-9]+\.[0-9]+$" | head -n1 || true)
@@ -672,10 +642,10 @@ jobs:
         run: |
           docker pull ${{ matrix.image }}
 
-      - name: Extract prebuilt tdesktop_rust from centos_env (${{ matrix.distro }})
+      - name: Extract prebuilt tdesktop_rust & Rust toolchain from centos_env (${{ matrix.distro }})
         run: |
           DEPS_DIR=".deps-${{ matrix.distro }}"
-          if [ ! -f "$DEPS_DIR/lib/libtdesktop_rust.a" ] || [ ! -d "$DEPS_DIR/include/tinyasr" ]; then
+          if [ ! -f "$DEPS_DIR/lib/libtdesktop_rust.a" ] || [ ! -d "$DEPS_DIR/include/tinyasr" ] || [ ! -x "$DEPS_DIR/rust/cargo/bin/cargo" ]; then
             mkdir -p "$DEPS_DIR/lib" "$DEPS_DIR/include"
             docker pull ghcr.io/telegramdesktop/tdesktop/centos_env:latest
             CID=$(docker create ghcr.io/telegramdesktop/tdesktop/centos_env:latest)
@@ -683,6 +653,10 @@ jobs:
             for d in tlottie wallet_engine tinyasr tinylid tmath tmarkdown; do
               docker cp "$CID:/usr/local/include/$d" "$DEPS_DIR/include/$d"
             done
+            if [ ! -x "$DEPS_DIR/rust/cargo/bin/cargo" ]; then
+              rm -rf "$DEPS_DIR/rust"
+              docker cp "$CID:/opt/rust" "$DEPS_DIR/rust"
+            fi
             docker rm -f "$CID"
           fi
           if [ -f "out-${{ matrix.distro }}/CMakeCache.txt" ] && grep -q "rlottie" "out-${{ matrix.distro }}/CMakeCache.txt"; then
@@ -791,7 +765,8 @@ jobs:
             cd /tmp/deps-build && rm -rf tde2e
           fi
 
-          if [ ! -d "$DEPS/lib/cmake/tg_owt" ] && [ ! -d "$DEPS/lib64/cmake/tg_owt" ]; then
+          if [ ! -f "$DEPS/.tg_owt_6ead2b16" ] || ([ ! -d "$DEPS/lib/cmake/tg_owt" ] && [ ! -d "$DEPS/lib64/cmake/tg_owt" ]); then
+            rm -rf "$DEPS/include/tg_owt" "$DEPS/lib/cmake/tg_owt" "$DEPS/lib64/cmake/tg_owt" "$DEPS/lib/libtg_owt.a" "$DEPS/lib64/libtg_owt.a"
             if pkg-config --atleast-version=1.0 libpipewire-0.3 && [ ! -f "$DEPS/lib/pkgconfig/libpipewire-0.3.pc" ] && [ ! -f "$DEPS/lib64/pkgconfig/libpipewire-0.3.pc" ]; then
               echo "=== Building pipewire 0.3.62 headers for ${DISTRO} tg_owt ==="
               rm -rf /tmp/pipewire-build
@@ -803,23 +778,26 @@ jobs:
               cd /tmp/deps-build && rm -rf /tmp/pipewire-build
             fi
             export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig:$DEPS/lib64/pkgconfig:$DEPS/lib/x86_64-linux-gnu/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-            echo "=== Building tg_owt ==="
+            echo "=== Building tg_owt (6ead2b16 for v7.6.0) ==="
             cd /tmp/deps-build
             git init tg_owt && cd tg_owt
             git remote add origin https://github.com/desktop-app/tg_owt.git
-            git fetch --depth=1 origin 5c5c71258777d0196dbb3a09cc37d2f56ead28ab
+            git fetch --depth=1 origin 6ead2b16525ec47a88c5fabce5169c5267577df7
             git reset --hard FETCH_HEAD
             git submodule update --init --recursive --depth=1
             cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" -DTG_OWT_DLOPEN_PIPEWIRE=ON -DCMAKE_DISABLE_FIND_PACKAGE_absl=ON -DCMAKE_DISABLE_FIND_PACKAGE_Crc32c=ON
             cmake --build build -j$(nproc)
             cmake --install build
+            touch "$DEPS/.tg_owt_6ead2b16"
             cd /tmp/deps-build && rm -rf tg_owt
           fi
 
           echo "=== Configuring AyuGram (${DISTRO}) ==="
           cd /usr/src/tdesktop
+          export RUSTUP_HOME="$DEPS/rust/rustup"
+          export CARGO_HOME="$DEPS/rust/cargo"
           export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig:$DEPS/lib64/pkgconfig:$DEPS/lib/x86_64-linux-gnu/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-          export PATH="/usr/lib/qt6/bin:/usr/lib/qt6/libexec:$PATH"
+          export PATH="$DEPS/rust/cargo/bin:/usr/lib/qt6/bin:/usr/lib/qt6/libexec:$PATH"
           QSB_BIN="$(command -v qsb || find /usr/lib /usr/bin -name qsb -type f 2>/dev/null | head -n1 || true)"
           echo "Found QSB: ${QSB_BIN}"
           if [ -f "/usr/src/tdesktop/out-${DISTRO}/CMakeCache.txt" ] && grep -q "QSB_EXECUTABLE.*NOTFOUND" "/usr/src/tdesktop/out-${DISTRO}/CMakeCache.txt"; then
