@@ -1642,8 +1642,13 @@ bool Instance::Private::onErrorDefault(
 		}
 
 		DEBUG_LOG(("MTP Info: changing request %1 from dcWithShift%2 to dc%3").arg(requestId).arg(dcWithShift).arg(newdcWithShift));
+		const auto isFileMigrate = (m1.captured(1) == u"FILE"_q);
 		if (dcWithShift < 0) { // newdc shift = 0
-			if (false/* && hasAuthorization() && _authExportRequests.find(requestId) == _authExportRequests.cend()*/) {
+			if (isFileMigrate) {
+				// Do not switch account mainDcId on FILE_MIGRATE_X (tdesktop#31867);
+				// route only this request to the target DC.
+				dcWithShift = newdcWithShift;
+			} else if (false/* && hasAuthorization() && _authExportRequests.find(requestId) == _authExportRequests.cend()*/) {
 				//
 				// migrate not supported at this moment
 				// this was not tested even once
