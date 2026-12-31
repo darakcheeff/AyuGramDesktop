@@ -241,24 +241,11 @@ constexpr auto kVisitBackgroundTimeout = 5 * 60 * crl::time(1000);
 } // namespace
 
 bool NewsAvailable(not_null<Main::Session*> session) {
-	const auto value = session->appConfig().get<QString>(
-		u"news_feed"_q,
-		u"enabled"_q);
-	return (value == u"premium"_q)
-		? bool(session->user()->flags() & UserDataFlag::Premium)
-		: (value != u"disabled"_q);
+	return false;
 }
 
 rpl::producer<bool> NewsAvailableValue(not_null<Main::Session*> session) {
-	const auto weak = base::make_weak(session);
-	return rpl::merge(
-		session->appConfig().value(),
-		Data::PeerPremiumValue(session->user()) | rpl::to_empty
-	) | rpl::take_while([=] {
-		return weak != nullptr;
-	}) | rpl::map([=] {
-		return NewsAvailable(session);
-	}) | rpl::distinct_until_changed();
+	return rpl::single(false);
 }
 
 bool UsesNewsSubscription(not_null<PeerData*> peer) {

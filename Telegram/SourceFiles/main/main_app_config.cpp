@@ -307,7 +307,7 @@ QString AppConfig::oldWalletBotUsername() const {
 }
 
 bool AppConfig::walletAvailable() const {
-	return get<bool>(u"wallet_available"_q, true);
+	return false;
 }
 
 QString AppConfig::speechToText() const {
@@ -320,8 +320,7 @@ int AppConfig::storiesAlbumLimit() const {
 }
 
 bool AppConfig::storiesPostingAvailable() const {
-	const auto value = get<QString>(u"stories_posting"_q, u"enabled"_q);
-	return (value != u"disabled"_q);
+	return false;
 }
 
 bool AppConfig::storiesPostingPremiumOnly() const {
