@@ -98,6 +98,11 @@ bool CreatePlaybackDevice() {
 		? std::string()
 		: AudioDeviceLastUsedId.value.toStdString();
 	AudioDevice = alcOpenDevice(id.empty() ? nullptr : id.c_str());
+	if (!AudioDevice && !id.empty()) {
+		LOG(("Audio Info: Could not open playback device '%1', falling back to default.")
+			.arg(AudioDeviceLastUsedId.value));
+		AudioDevice = alcOpenDevice(nullptr);
+	}
 	if (!AudioDevice) {
 		LOG(("Audio Error: Could not create default playback device, refreshing.."));
 		crl::on_main([] {
@@ -172,7 +177,11 @@ bool IsAttachedToDevice() {
 // Thread: Any. Must be locked: AudioMutex.
 bool AttachToDevice() {
 	if (AudioDevice) {
-		return true;
+		if (Player::internal::CheckAudioDeviceConnected()) {
+			return true;
+		}
+		LOG(("Audio Info: audio playback device disconnected, scheduling reattach."));
+		return false;
 	}
 	LOG(("Audio Info: recreating audio device and reattaching the tracks"));
 
@@ -1052,8 +1061,19 @@ void Mixer::reattachIfNeeded() {
 		return isPlayingState(_videoTrack);
 	};
 
+	static auto ReattachRetries = 0;
+	constexpr auto kMaxReattachRetries = 10;
 	if (reattachNeeded() || Audio::Current().hasActiveTracks()) {
-		Audio::AttachToDevice();
+		if (Audio::AttachToDevice()) {
+			ReattachRetries = 0;
+		} else if (ReattachRetries < kMaxReattachRetries) {
+			++ReattachRetries;
+			Audio::ScheduleDetachFromDeviceSafe();
+		} else {
+			ReattachRetries = 0;
+		}
+	} else {
+		ReattachRetries = 0;
 	}
 }
 
@@ -1357,10 +1377,14 @@ bool audioDeviceIsConnected() {
 	if (!AudioDevice) {
 		return false;
 	}
-	// always connected in the basic OpenAL, disconnect status is an extension
+	// ALC_EXT_disconnect is a device extension, query on AudioDevice first.
 	auto isConnected = ALint(1);
-	if (alcIsExtensionPresent(nullptr, "ALC_EXT_disconnect")) {
-		alcGetIntegerv(AudioDevice, alcGetEnumValue(nullptr, "ALC_CONNECTED"), 1, &isConnected);
+	if (alcIsExtensionPresent(AudioDevice, "ALC_EXT_disconnect")
+		|| alcIsExtensionPresent(nullptr, "ALC_EXT_disconnect")) {
+		const auto connectedEnum = alcGetEnumValue(AudioDevice, "ALC_CONNECTED");
+		if (connectedEnum) {
+			alcGetIntegerv(AudioDevice, connectedEnum, 1, &isConnected);
+		}
 	}
 	if (Audio::ContextErrorHappened()) {
 		return false;

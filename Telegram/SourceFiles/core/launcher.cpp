@@ -24,6 +24,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QStandardPaths>
 #include <QtCore/QLibraryInfo>
 
+extern "C" {
+#include <libavutil/log.h>
+} // extern "C"
+
 namespace Core {
 namespace {
 
@@ -129,9 +133,15 @@ void ComputeDebugMode() {
 		Logs::SetDebugEnabled(true);
 	}
 	if (Logs::DebugEnabled()) {
-		QLoggingCategory::setFilterRules("qt.qpa.gl.debug=true\nqt.gui.imageio=false");
+		QLoggingCategory::setFilterRules(
+			"qt.qpa.gl.debug=true\n"
+			"qt.gui.imageio.*=false\n"
+			"qt.qpa.services.warning=false");
 	} else {
-		QLoggingCategory::setFilterRules("qt.gui.imageio=false");
+		QLoggingCategory::setFilterRules(
+			"qt.gui.imageio.*=false\n"
+			"qt.qpa.services.warning=false");
+		av_log_set_level(AV_LOG_ERROR);
 	}
 }
 

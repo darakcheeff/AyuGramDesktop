@@ -332,7 +332,7 @@ private:
 	}
 
 	void fetchHistoryFromChannel(not_null<ChannelData*> ch) {
-		qWarning() << "[AyuCloudSync] Fetching folder history from sync channel:" << ch->name();
+		DEBUG_LOG(("AyuCloudSync: Fetching folder history from sync channel: %1").arg(ch->name()));
 		_session->api().request(MTPmessages_GetHistory(
 			ch->input(),
 			MTP_int(0),
@@ -356,7 +356,9 @@ private:
 						try {
 							const auto j = nlohmann::json::parse(jsonStr.toStdString());
 							const auto remoteTime = j.value("updatedAt", uint64(0));
-							qWarning() << "[AyuCloudSync] Found remote sync payload, updatedAt:" << remoteTime << "localTimestamp:" << _localTimestamp;
+							DEBUG_LOG(("AyuCloudSync: Found remote sync payload, updatedAt: %1 localTimestamp: %2")
+								.arg(remoteTime)
+								.arg(_localTimestamp));
 							if (remoteTime > _localTimestamp) {
 								applyJson(j);
 								saveToLocalCache();
@@ -374,12 +376,12 @@ private:
 	}
 
 	void uploadToChannel(not_null<ChannelData*> ch) {
-		qWarning() << "[AyuCloudSync] Uploading folder data to sync channel:" << ch->name();
+		DEBUG_LOG(("AyuCloudSync: Uploading folder data to sync channel: %1").arg(ch->name()));
 		const auto j = serializeLocalFolders();
 		const auto jsonStr = QString::fromStdString(j.dump());
 		const auto text = QString::fromUtf8(kSyncTag) + u"\n"_q + jsonStr;
 		if (text.size() > 4000) {
-			qWarning() << "[AyuCloudSync] Payload exceeds 4000 characters (" << text.size() << "), skipping upload to avoid MESSAGE_TOO_LONG";
+			DEBUG_LOG(("AyuCloudSync: Payload exceeds 4000 characters (%1), skipping upload to avoid MESSAGE_TOO_LONG").arg(text.size()));
 			return;
 		}
 
@@ -393,14 +395,14 @@ private:
 
 	void findOrCreateSyncChannel(Fn<void(ChannelData*)> done) {
 		if (const auto existing = findExistingSyncChannel()) {
-			qWarning() << "[AyuCloudSync] Found existing sync storage channel:" << existing->name();
+			DEBUG_LOG(("AyuCloudSync: Found existing sync storage channel: %1").arg(existing->name()));
 			_channel = existing;
 			ensureChannelArchivedAndMuted(existing);
 			done(existing);
 			return;
 		}
 
-		qWarning() << "[AyuCloudSync] Creating sync storage channel...";
+		DEBUG_LOG(("AyuCloudSync: Creating sync storage channel..."));
 		using Flag = MTPchannels_CreateChannel::Flag;
 		_session->api().request(MTPchannels_CreateChannel(
 			MTP_flags(Flag::f_broadcast),
@@ -432,14 +434,13 @@ private:
 			});
 
 			if (ch) {
-				qWarning() << "[AyuCloudSync] Successfully created sync storage channel:" << ch->name();
+				DEBUG_LOG(("AyuCloudSync: Successfully created sync storage channel: %1").arg(ch->name()));
 				_channel = ch;
 				ensureChannelArchivedAndMuted(ch);
 				saveToLocalCache();
 			}
 			done(ch);
 		}).fail([=](const MTP::Error &error) {
-			qWarning() << "[AyuCloudSync] Failed to create sync channel:" << error.type();
 			LOG(("AyuCloudSync: Failed to create sync channel: %1").arg(error.type()));
 			done(nullptr);
 		}).send();
