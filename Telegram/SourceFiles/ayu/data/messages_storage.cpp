@@ -6,6 +6,7 @@
 // Copyright @Radolyn, 2026
 #include "ayu/data/messages_storage.h"
 
+#include "ayu/ayu_settings.h"
 #include "ayu/data/ayu_database.h"
 #include "ayu/utils/ayu_mapper.h"
 #include "ayu/utils/telegram_helpers.h"
@@ -187,14 +188,14 @@ void addLocalMessage(not_null<HistoryItem *> item) {
 	}
 
 	LocalMessage message;
-	map(item, message);
+	Map(item, message);
 
 	AyuDatabase::addLocalMessage(message);
 }
 
 std::vector<AyuMessageBase> getLocalMessages(not_null<PeerData*> peer, ID topicId, ID minId, ID maxId, int totalLimit) {
 	const ID userId = peer->session().userId().bare & PeerId::kChatTypeMask;
-	return convertToBase(
+	return ConvertToBase(
 		AyuDatabase::getLocalMessages(userId, getDialogIdFromPeer(peer), topicId, minId, maxId, totalLimit));
 }
 
@@ -202,7 +203,7 @@ std::vector<AyuMessageBase> searchLocalMessages(not_null<Main::Session*> session
 	const ID userId = session->userId().bare & PeerId::kChatTypeMask;
 	const ID dialogId = peer ? getDialogIdFromPeer(peer) : 0;
 	const ID fromId = fromPeer ? (fromPeer->id.value & PeerId::kChatTypeMask) : 0;
-	return convertToBase(
+	return ConvertToBase(
 		AyuDatabase::searchLocalMessages(userId, query.toStdString(), dialogId, fromId, totalLimit));
 }
 

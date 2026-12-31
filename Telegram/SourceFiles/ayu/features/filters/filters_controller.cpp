@@ -135,7 +135,6 @@ bool isBlocked(const not_null<HistoryItem*> item) {
 				const auto originalUser = originalSender->asUser();
 				if (originalShadowBanned
 					|| (originalUser && originalUser->isBlocked())) {
-					shadowBanMatched = originalShadowBanned;
 					return true;
 				}
 			}

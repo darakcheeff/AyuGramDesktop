@@ -750,26 +750,7 @@ jobs:
             git fetch --depth=1 origin 6ead2b16525ec47a88c5fabce5169c5267577df7
             git reset --hard FETCH_HEAD
             git submodule update --init --recursive --depth=1
-            python3 - << 'TGOWT_PY'
-            p = "src/call/payload_type_picker.h"
-            with open(p, "r") as f:
-                t = f.read()
-            old = "flat_map<std::pair<std::string, bool>, RtpHeaderExtensionId> uri_to_id_;"
-            new = (
-                "struct UriKeyLess {\n"
-                "    using is_transparent = void;\n"
-                "    template <typename A, typename B>\n"
-                "    bool operator()(const A& a, const B& b) const {\n"
-                "      return a.first != b.first ? (a.first < b.first) : (a.second < b.second);\n"
-                "    }\n"
-                "  };\n"
-                "  flat_map<std::pair<std::string, bool>, RtpHeaderExtensionId, UriKeyLess> uri_to_id_;"
-            )
-            if old in t:
-                t = t.replace(old, new, 1)
-                with open(p, "w") as f:
-                    f.write(t)
-            TGOWT_PY
+            python3 -c 'p="src/call/payload_type_picker.h"; t=open(p).read(); o="flat_map<std::pair<std::string, bool>, RtpHeaderExtensionId> uri_to_id_;"; n="struct UriKeyLess { using is_transparent = void; template <typename A, typename B> bool operator()(const A& a, const B& b) const { return a.first != b.first ? (a.first < b.first) : (a.second < b.second); } };\n  flat_map<std::pair<std::string, bool>, RtpHeaderExtensionId, UriKeyLess> uri_to_id_;"; open(p,"w").write(t.replace(o,n,1))'
             cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" -DTG_OWT_DLOPEN_PIPEWIRE=ON -DCMAKE_DISABLE_FIND_PACKAGE_absl=ON -DCMAKE_DISABLE_FIND_PACKAGE_Crc32c=ON
             cmake --build build -j$(nproc)
             cmake --install build
