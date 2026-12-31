@@ -122,6 +122,7 @@ jobs:
 
           if [ -f cmake/external/cmark_gfm/CMakeLists.txt ]; then sed -i 's/PROPERTIES FOLDER "(external)"/PROPERTIES FOLDER "(external)" UNITY_BUILD OFF/' cmake/external/cmark_gfm/CMakeLists.txt; fi
 
+          if [ -d cmake/external/boost ]; then
           cat << 'BOOST_EOF' > cmake/external/boost/CMakeLists.txt
           add_library(external_boost_regex INTERFACE IMPORTED GLOBAL)
           add_library(desktop-app::external_boost_regex ALIAS external_boost_regex)
@@ -152,6 +153,7 @@ jobs:
               ${libs_loc}/regex/include
           )
           BOOST_EOF
+          fi
 
       - name: Pull build container
         run: |
@@ -669,6 +671,23 @@ jobs:
       - name: Pull target distro image
         run: |
           docker pull ${{ matrix.image }}
+
+      - name: Extract prebuilt tdesktop_rust from centos_env (${{ matrix.distro }})
+        run: |
+          DEPS_DIR=".deps-${{ matrix.distro }}"
+          if [ ! -f "$DEPS_DIR/lib/libtdesktop_rust.a" ] || [ ! -d "$DEPS_DIR/include/tinyasr" ]; then
+            mkdir -p "$DEPS_DIR/lib" "$DEPS_DIR/include"
+            docker pull ghcr.io/telegramdesktop/tdesktop/centos_env:latest
+            CID=$(docker create ghcr.io/telegramdesktop/tdesktop/centos_env:latest)
+            docker cp "$CID:/usr/local/lib64/libtdesktop_rust.a" "$DEPS_DIR/lib/libtdesktop_rust.a"
+            for d in tlottie wallet_engine tinyasr tinylid tmath tmarkdown; do
+              docker cp "$CID:/usr/local/include/$d" "$DEPS_DIR/include/$d"
+            done
+            docker rm -f "$CID"
+          fi
+          if [ -f "out-${{ matrix.distro }}/CMakeCache.txt" ] && grep -q "rlottie" "out-${{ matrix.distro }}/CMakeCache.txt"; then
+            rm -f "out-${{ matrix.distro }}/CMakeCache.txt"
+          fi
 
       - name: Build missing static deps & AyuGram DEB (${{ matrix.distro }})
         run: |
