@@ -524,6 +524,24 @@ jobs:
           with open(p, "w") as f:
               f.write(text)
 
+          pi = "Telegram/lib_ui/ui/accessible/ui_accessible_item.cpp"
+          if os.path.exists(pi):
+              with open(pi, "r") as f:
+                  it = f.read()
+              if "QT_VERSION_CHECK(6, 8, 0)" not in it and "QAccessible::Identifier" in it:
+                  it = re.sub(
+                      r"([ \t]*case QAccessible::Identifier:[^\n]*\n(?:[^\n]*\n)*?[ \t]*return [^\n]*;\n)",
+                      r"#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)\n\1#endif\n",
+                      it,
+                  )
+                  it = re.sub(
+                      r"([ \t]*if \([^\n]*QAccessible::Identifier[^\n]*\) \{[^\n]*\n(?:[^\n]*\n)*?[ \t]*\}\n)",
+                      r"#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)\n\1#endif\n",
+                      it,
+                  )
+                  with open(pi, "w") as f:
+                      f.write(it)
+
           sa = "Telegram/lib_ui/ui/widgets/scroll_area.cpp"
           if os.path.exists(sa):
               with open(sa, "r") as f:

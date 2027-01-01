@@ -130,7 +130,7 @@ namespace {
 		"telegram_voicechat",
 	};
 	static_assert(std::ranges::is_sorted(kExcluded));
-	return !std::ranges::binary_search(kExcluded, std::string_view(type));
+	return !std::ranges::binary_search(kExcluded, std::string_view(type.constData(), type.size()));
 }
 
 

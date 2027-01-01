@@ -5585,6 +5585,7 @@ void InnerWidget::searchReceived(
 				continue;
 			}
 		}
+		const auto &results = toPreview ? _previewResults : _searchResults;
 		const auto itemFullId = item->fullId();
 		const auto alreadyExists = ranges::contains(
 			results,
