@@ -614,8 +614,8 @@ void ChatBackground::start() {
 		checkUploadWallPaper();
 	}, _lifetime);
 
-	rpl::combine(
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+	rpl::combine(
 		rpl::single(
 			QGuiApplication::styleHints()->colorScheme()
 		) | rpl::then(
@@ -624,7 +624,6 @@ void ChatBackground::start() {
 				&QStyleHints::colorSchemeChanged
 			)
 		),
-#endif // Qt >= 6.5.0
 		rpl::single(
 			QGuiApplication::palette()
 		) | rpl::then(
@@ -633,19 +632,31 @@ void ChatBackground::start() {
 				&QGuiApplication::paletteChanged
 			)
 		)
-#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
 	) | rpl::map([](Qt::ColorScheme colorScheme, const QPalette &palette) {
 		return colorScheme != Qt::ColorScheme::Unknown
 			? colorScheme == Qt::ColorScheme::Dark
+			: palette.windowText().color().lightness()
+				> palette.window().color().lightness();
+	})
 #else // Qt >= 6.5.0
+	(
+		rpl::single(
+			QGuiApplication::palette()
+		) | rpl::then(
+			base::qt_signal_producer(
+				qApp,
+				&QGuiApplication::paletteChanged
+			)
+		)
 	) | rpl::map([](const QPalette &palette) {
 		const auto dark = Platform::IsDarkMode();
 		return dark
 			? *dark
-#endif // Qt < 6.5.0
 			: palette.windowText().color().lightness()
 				> palette.window().color().lightness();
-	}) | rpl::distinct_until_changed(
+	})
+#endif // Qt < 6.5.0
+	| rpl::distinct_until_changed(
 	) | rpl::on_next([](bool dark) {
 		Core::App().settings().setSystemDarkMode(dark);
 	}, _lifetime);
