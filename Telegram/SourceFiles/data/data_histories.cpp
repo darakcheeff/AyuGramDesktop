@@ -1121,11 +1121,7 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 		const auto history = item->history();
 		const auto wasLast = (history->lastMessage() == item);
 		const auto wasInChats = (history->chatListMessage() == item);
-		if (item->isDeleted()) {
-			item->destroy();
-		} else {
-			processMessageDelete(item);
-		}
+		item->destroy();
 
 		if (wasLast || wasInChats) {
 			history->requestChatListMessage();
