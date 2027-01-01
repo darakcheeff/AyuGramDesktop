@@ -560,6 +560,7 @@ jobs:
                   with open(sa, "w") as f:
                       f.write(sa_text)
 
+          fmt_shim = "#if __has_include(<format>)\n#include <format>\n#else\n#define FMT_HEADER_ONLY\n#include <fmt/format.h>\nnamespace std {\nusing fmt::format;\nusing fmt::vformat;\nusing fmt::make_format_args;\n}\n#endif\n"
           for fmt_file in [
               "Telegram/lib_webview/webview/platform/linux/webview_linux_webkitgtk.cpp",
               "Telegram/lib_base/base/platform/linux/base_system_media_controls_linux.cpp",
@@ -568,12 +569,11 @@ jobs:
                   with open(fmt_file, "r") as f:
                       t = f.read()
                   t = t.replace("QByteArray(stream->mime())", "QByteArray::fromStdString(stream->mime())")
-                  if "#include <format>" in t and "FMT_HEADER_ONLY" not in t:
-                      t = t.replace(
-                          "#include <format>",
-                          "#if __has_include(<format>)\n#include <format>\n#else\n#define FMT_HEADER_ONLY\n#include <fmt/format.h>\nnamespace std {\nusing fmt::format;\nusing fmt::vformat;\nusing fmt::make_format_args;\n}\n#endif",
-                          1,
-                      )
+                  if "FMT_HEADER_ONLY" not in t:
+                      if "#include <format>" in t:
+                          t = t.replace("#include <format>", fmt_shim, 1)
+                      else:
+                          t = fmt_shim + t
                   with open(fmt_file, "w") as f:
                       f.write(t)
 
@@ -582,9 +582,11 @@ jobs:
               with open(rp, "r") as f:
                   rt = f.read()
               if "QT_VERSION_CHECK(6, 6, 0)" not in rt and "QEvent::DevicePixelRatioChange" in rt:
-                  rt = rt.replace(
-                      "case QEvent::DevicePixelRatioChange:",
-                      "#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)\n\tcase QEvent::DevicePixelRatioChange:\n#endif",
+                  rt = wrap_block(
+                      rt,
+                      "\tcase QEvent::DevicePixelRatioChange:",
+                      "\t} break;",
+                      "#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)",
                   )
               if "QT_VERSION_CHECK(6, 8, 0)" not in rt and "QAccessibleAnnouncementEvent" in rt:
                   rt = re.sub(

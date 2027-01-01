@@ -619,7 +619,10 @@ bool DownloadManagerMtproto::killSessions(MTP::DcId dcId, bool retry) {
 	}
 	auto &instance = api().instance();
 	auto allRetired = true;
-	for (auto j = 0; j != kMaxSessionsCount; ++j) {
+	const auto maxSessions = std::max(
+		CurrentBoostProfile().maxSessions,
+		int(dc.sessions.size()));
+	for (auto j = 0; j != maxSessions; ++j) {
 		if (!instance.killSessionIfIdle(MTP::downloadDcId(dcId, j))) {
 			allRetired = false;
 		}
