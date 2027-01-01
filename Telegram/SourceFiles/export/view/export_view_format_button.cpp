@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_export.h"
 #include "styles/style_media_player.h"
 
+#include <QtGui/QGuiApplication>
 #include <QtGui/QMouseEvent>
 
 namespace Export::View {
