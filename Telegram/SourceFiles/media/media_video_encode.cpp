@@ -97,6 +97,7 @@ constexpr auto kSilentAudioFillMargin = crl::time(1000);
 }
 
 void CopyDisplayMatrix(not_null<AVStream*> from, not_null<AVStream*> to) {
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(60, 29, 100)
 	const auto display = av_packet_side_data_get(
 		from->codecpar->coded_side_data,
 		from->codecpar->nb_coded_side_data,
@@ -118,6 +119,27 @@ void CopyDisplayMatrix(not_null<AVStream*> from, not_null<AVStream*> to) {
 	if (!added) {
 		av_free(copy);
 	}
+#else
+	auto size = size_t(0);
+	const auto data = av_stream_get_side_data(
+		from,
+		AV_PKT_DATA_DISPLAYMATRIX,
+		&size);
+	if (!data || !size) {
+		return;
+	}
+	const auto copy = static_cast<uint8_t*>(av_memdup(data, size));
+	if (!copy) {
+		return;
+	}
+	if (av_stream_add_side_data(
+			to,
+			AV_PKT_DATA_DISPLAYMATRIX,
+			copy,
+			size) < 0) {
+		av_free(copy);
+	}
+#endif
 }
 
 struct FileFormatDeleter {
