@@ -771,6 +771,13 @@ jobs:
             cd /tmp/deps-build && rm -rf opus
           fi
 
+          if [ "${DISTRO}" = "debian12" ] && [ -f /usr/include/dav1d/data.h ] && ! grep -q 'extern "C"' /usr/include/dav1d/data.h; then
+            python3 -c 'p="/usr/include/dav1d/data.h"; t=open(p).read(); open(p,"w").write("#ifdef __cplusplus\nextern \"C\" {\n#endif\n"+t+"\n#ifdef __cplusplus\n}\n#endif\n")'
+            if [ ! -f "$DEPS/.tg_owt_dav1d_fix" ]; then
+              rm -f "$DEPS/.tg_owt_6ead2b16"
+            fi
+          fi
+
           if [ ! -f "$DEPS/.tg_owt_6ead2b16" ] || ([ ! -d "$DEPS/lib/cmake/tg_owt" ] && [ ! -d "$DEPS/lib64/cmake/tg_owt" ]); then
             rm -rf "$DEPS/include/tg_owt" "$DEPS/lib/cmake/tg_owt" "$DEPS/lib64/cmake/tg_owt" "$DEPS/lib/libtg_owt.a" "$DEPS/lib64/libtg_owt.a"
             if pkg-config --atleast-version=1.0 libpipewire-0.3 && [ ! -f "$DEPS/lib/pkgconfig/libpipewire-0.3.pc" ] && [ ! -f "$DEPS/lib64/pkgconfig/libpipewire-0.3.pc" ]; then
@@ -795,7 +802,7 @@ jobs:
             cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" -DTG_OWT_DLOPEN_PIPEWIRE=ON -DCMAKE_DISABLE_FIND_PACKAGE_absl=ON -DCMAKE_DISABLE_FIND_PACKAGE_Crc32c=ON
             cmake --build build -j$(nproc)
             cmake --install build
-            touch "$DEPS/.tg_owt_6ead2b16"
+            touch "$DEPS/.tg_owt_6ead2b16" "$DEPS/.tg_owt_dav1d_fix"
             cd /tmp/deps-build && rm -rf tg_owt
           fi
 
