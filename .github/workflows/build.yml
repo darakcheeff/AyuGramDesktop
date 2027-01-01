@@ -810,9 +810,14 @@ jobs:
           if [ -f "/usr/src/tdesktop/out-${DISTRO}/CMakeCache.txt" ] && grep -q "QSB_EXECUTABLE.*NOTFOUND" "/usr/src/tdesktop/out-${DISTRO}/CMakeCache.txt"; then
             rm -f "/usr/src/tdesktop/out-${DISTRO}/CMakeCache.txt"
           fi
+          EXTRA_CMAKE_ARGS=()
+          if [ "${DISTRO}" = "debian12" ] || [ "${DISTRO}" = "ubuntu2404" ]; then
+            EXTRA_CMAKE_ARGS+=("-DCMAKE_AUTOMOC_MOC_OPTIONS=-D_GLIBCXX_CONCEPTS=1;-D_GLIBCXX_RANGES=1;-D_GLIBCXX_COROUTINE=1")
+          fi
           cmake -S . -B "/usr/src/tdesktop/out-${DISTRO}" -GNinja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_NO_SYSTEM_FROM_IMPORTED=ON \
+            ${EXTRA_CMAKE_ARGS[@]+"${EXTRA_CMAKE_ARGS[@]}"} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_INSTALL_PREFIX=/usr \
