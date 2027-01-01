@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h" // Domain::activeSessionValue.
 #include "main/main_session.h"
 #include "mainwidget.h"
+#include "platform/platform_specific.h"
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
 #include "storage/localstorage.h"
