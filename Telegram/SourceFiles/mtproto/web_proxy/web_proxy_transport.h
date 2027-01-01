@@ -14,7 +14,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <rpl/producer.h>
 
 #include <atomic>
+#ifndef Q_MOC_RUN
 #include <memory>
+#endif // Q_MOC_RUN
 
 namespace MTP::WebProxy {
 

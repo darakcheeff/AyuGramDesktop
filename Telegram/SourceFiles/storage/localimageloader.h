@@ -12,7 +12,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/variant.h"
 #include "history/history_item_transcription.h"
 
+#ifndef Q_MOC_RUN
 #include <memory>
+#endif // Q_MOC_RUN
 
 namespace Ui {
 struct PreparedFileInformation;
