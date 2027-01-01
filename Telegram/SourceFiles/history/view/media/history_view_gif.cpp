@@ -520,9 +520,9 @@ QSize Gif::countCurrentSize(int newWidth) {
 			if (botTop) {
 				accumulate_max(captionMaxWidth, botTop->maxWidth);
 			}
-			const auto maxWithCaption = std::min(
-				st::msgMaxWidth,
-				captionMaxWidth);
+			const auto maxWithCaption = (_parent->hasVisibleText() || botTop)
+				? std::max(int(st::msgMaxWidth), captionMaxWidth)
+				: captionMaxWidth;
 			newWidth = std::min(
 				std::max(newWidth, maxWithCaption),
 				thumbMaxWidth);
@@ -530,13 +530,6 @@ QSize Gif::countCurrentSize(int newWidth) {
 				scaled,
 				{ newWidth, newHeight });
 		}
-		const auto maxWithCaption = (_parent->hasVisibleText() || botTop)
-			? std::max(int(st::msgMaxWidth), captionMaxWidth)
-			: captionMaxWidth;
-		newWidth = qMin(qMax(newWidth, maxWithCaption), thumbMaxWidth);
-		newHeight = adjustHeightForLessCrop(
-			videoSize(),
-			{ newWidth, newHeight });
 	} else if (isUnwrapped()) {
 		accumulate_max(newWidth, _parent->reactionsOptimalWidth());
 

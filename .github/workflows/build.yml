@@ -560,19 +560,40 @@ jobs:
                   with open(sa, "w") as f:
                       f.write(sa_text)
 
-          wv_gtk = "Telegram/lib_webview/webview/platform/linux/webview_linux_webkitgtk.cpp"
-          if os.path.exists(wv_gtk):
-              with open(wv_gtk, "r") as f:
-                  t = f.read()
-              t = t.replace("QByteArray(stream->mime())", "QByteArray::fromStdString(stream->mime())")
-              if "#include <format>" in t and "FMT_HEADER_ONLY" not in t:
-                  t = t.replace(
-                      "#include <format>",
-                      "#if __has_include(<format>)\n#include <format>\n#else\n#define FMT_HEADER_ONLY\n#include <fmt/format.h>\nnamespace std {\nusing fmt::format;\nusing fmt::vformat;\nusing fmt::make_format_args;\n}\n#endif",
-                      1,
+          for fmt_file in [
+              "Telegram/lib_webview/webview/platform/linux/webview_linux_webkitgtk.cpp",
+              "Telegram/lib_base/base/platform/linux/base_system_media_controls_linux.cpp",
+          ]:
+              if os.path.exists(fmt_file):
+                  with open(fmt_file, "r") as f:
+                      t = f.read()
+                  t = t.replace("QByteArray(stream->mime())", "QByteArray::fromStdString(stream->mime())")
+                  if "#include <format>" in t and "FMT_HEADER_ONLY" not in t:
+                      t = t.replace(
+                          "#include <format>",
+                          "#if __has_include(<format>)\n#include <format>\n#else\n#define FMT_HEADER_ONLY\n#include <fmt/format.h>\nnamespace std {\nusing fmt::format;\nusing fmt::vformat;\nusing fmt::make_format_args;\n}\n#endif",
+                          1,
+                      )
+                  with open(fmt_file, "w") as f:
+                      f.write(t)
+
+          rp = "Telegram/lib_ui/ui/rp_widget.cpp"
+          if os.path.exists(rp):
+              with open(rp, "r") as f:
+                  rt = f.read()
+              if "QT_VERSION_CHECK(6, 6, 0)" not in rt and "QEvent::DevicePixelRatioChange" in rt:
+                  rt = rt.replace(
+                      "case QEvent::DevicePixelRatioChange:",
+                      "#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)\n\tcase QEvent::DevicePixelRatioChange:\n#endif",
                   )
-              with open(wv_gtk, "w") as f:
-                  f.write(t)
+              if "QT_VERSION_CHECK(6, 8, 0)" not in rt and "QAccessibleAnnouncementEvent" in rt:
+                  rt = re.sub(
+                      r"([ \t]*QAccessibleAnnouncementEvent\b[^\n]*\n(?:[^\n]*\n)*?[ \t]*QAccessible::updateAccessibility\([^\n]*\);\n)",
+                      r"#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)\n\1#endif\n",
+                      rt,
+                  )
+              with open(rp, "w") as f:
+                  f.write(rt)
 
           wv_http = "Telegram/lib_webview/webview/platform/linux/webview_linux_http_server.cpp"
           if os.path.exists(wv_http):
