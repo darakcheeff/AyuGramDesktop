@@ -29,6 +29,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
+#include <QtGui/QGuiApplication>
+
 #include "styles/style_history_view_settings_preview.h"
 #include "styles/style_menu_icons.h"
 
